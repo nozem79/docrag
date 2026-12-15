@@ -1,0 +1,68 @@
+Name:           docrag
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Offline vraagbaak over Linux-documentatie met Ollama
+License:        @LICENSE@
+URL:            @HOMEPAGE@
+BuildArch:      noarch
+
+Requires:       python3 >= 3.11
+Requires:       git-core
+Requires:       man-db
+Recommends:     rsync
+Recommends:     openssh-clients
+Recommends:     python3-gobject
+Recommends:     gtk3
+Recommends:     webkit2gtk4.1
+
+%global __brp_mangle_shebangs %{nil}
+%global __brp_python_bytecompile %{nil}
+
+%description
+docrag haalt documentatie van Debian, Ubuntu, Fedora en NixOS/Nix op,
+maakt er een lokale zoekindex van en beantwoordt vragen met een eigen
+Ollama, Ollama Cloud of een OpenAI-compatibele API. Met een eigen
+app-venster, een installatiewizard, chatgeschiedenis die je tussen
+computers kunt synchroniseren, en terugval naar een andere AI-server.
+Ollama zelf zit niet in dit pakket.
+
+%install
+cp -a %{stagedir}/. %{buildroot}/
+
+%post
+V=/var/lib/docrag/venv
+if [ -x "$V/bin/python" ] && "$V/bin/python" -c "import chromadb" 2>/dev/null; then
+    # Bestaande omgeving: alleen ontbrekende pakketten bijinstalleren (bijv. na een upgrade)
+    "$V/bin/python" -c "import bs4, webview, lxml" 2>/dev/null || \
+        "$V/bin/pip" install --quiet --disable-pip-version-check -r /usr/share/docrag/requirements.txt || \
+        echo "docrag: draai later 'sudo docrag-setup' als er internet is." >&2
+else
+    /usr/sbin/docrag-setup || echo "docrag: draai later 'sudo docrag-setup' als er internet is." >&2
+fi
+exit 0
+
+%postun
+if [ "$1" -eq 0 ]; then
+    rm -rf /var/lib/docrag
+fi
+exit 0
+
+%files
+%license /usr/share/doc/docrag/LICENSE
+%doc /usr/share/doc/docrag/README.md
+%dir /etc/docrag
+%config(noreplace) /etc/docrag/sources.toml
+/usr/bin/docrag
+/usr/sbin/docrag-setup
+/usr/share/docrag/
+/usr/lib/systemd/user/docrag-web.service
+/usr/lib/systemd/user/docrag-update.service
+/usr/lib/systemd/user/docrag-update.timer
+/usr/lib/systemd/user/docrag-pull.service
+/usr/lib/systemd/user/docrag-pull.timer
+/usr/share/applications/docrag.desktop
+/usr/share/icons/hicolor/scalable/apps/docrag.svg
+
+%changelog
+* @RPMDATE@ @MAINTAINER@ - @VERSION@-1
+- Pakket gebouwd met build.sh

@@ -1,0 +1,21 @@
+Package: docrag
+Version: @VERSION@
+Architecture: all
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Depends: python3 (>= 3.11), python3-venv, git, man-db
+Recommends: rsync, openssh-client, python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1
+Suggests: debian-handbook, debian-reference-en
+Section: utils
+Priority: optional
+Homepage: @HOMEPAGE@
+Description: offline vraagbaak over Linux-documentatie met Ollama
+ docrag haalt documentatie van Debian, Ubuntu, Fedora en NixOS/Nix op,
+ maakt er een lokale zoekindex van en beantwoordt vragen met een eigen
+ Ollama, Ollama Cloud of een OpenAI-compatibele API.
+ .
+ Met een eigen app-venster, een installatiewizard, chatgeschiedenis die
+ je tussen computers kunt synchroniseren, en terugval naar een andere
+ AI-server als de eerste niet bereikbaar is.
+ .
+ Ollama zelf zit niet in dit pakket.

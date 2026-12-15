@@ -1,0 +1,131 @@
+# Bij elke push en pull request: deb en rpm bouwen, snel testen, Nix-pakket en -module controleren.
+# Bij een tag v1.2.3: hetzelfde, en daarna een release met de pakketten op GitHub.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    name: deb en rpm
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Versie controleren
+        run: |
+          v=$(cat VERSION)
+          py=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/docrag.py)
+          echo "VERSION=$v  src/docrag.py=$py"
+          test "$v" = "$py"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            test "${GITHUB_REF_NAME}" = "v$v" || { echo "Tag ${GITHUB_REF_NAME} past niet bij VERSION $v"; exit 1; }
+          fi
+
+      - name: Python controleren
+        run: python3 -m py_compile src/docrag.py src/docrag_web.py
+
+      - name: Gereedschap installeren
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm lintian
+
+      - name: Pakketten bouwen
+        run: ./build.sh
+
+      - name: lintian
+        run: lintian --no-tag-display-limit --suppress-tags no-manual-page dist/*.deb || true
+
+      - name: deb installeren en starten
+        run: |
+          sudo apt-get install -y ./dist/docrag_*_all.deb
+          docrag --version
+          docrag serve --port 8484 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8484/api/config && break; sleep 2; done
+          curl -sf http://127.0.0.1:8484/ | grep -q "docrag"
+
+      - name: Vaste namen voor 'latest/download'
+        run: |
+          cp dist/docrag_*_all.deb dist/docrag_all.deb
+          cp dist/docrag-*.noarch.rpm dist/docrag.noarch.rpm
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pakketten
+          path: dist/*
+          if-no-files-found: error
+
+  nix:
+    name: Nix-pakket en NixOS-module
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+
+      - name: Pakket bouwen
+        run: nix build .#docrag --print-build-logs
+
+      - name: Starten
+        run: ./result/bin/docrag --version
+
+      - name: NixOS-module controleren
+        run: |
+          nix eval --impure --raw --expr '
+            let
+              flake = builtins.getFlake (toString ./.);
+              sys = flake.inputs.nixpkgs.lib.nixosSystem {
+                modules = [
+                  flake.nixosModules.default
+                  {
+                    programs.docrag = {
+                      enable = true;
+                      web.enable = true;
+                      update.enable = true;
+                      pull.enable = true;
+                    };
+                    nixpkgs.hostPlatform = "x86_64-linux";
+                    boot.loader.grub.enable = false;
+                    fileSystems."/".device = "/dev/null";
+                    system.stateVersion = "25.11";
+                  }
+                ];
+              };
+              u = sys.config.systemd.user;
+            in
+              u.services.docrag-web.serviceConfig.ExecStart + "\n"
+              + u.services.docrag-update.serviceConfig.ExecStart + "\n"
+              + u.timers.docrag-pull.timerConfig.OnCalendar + "\n"'
+
+  release:
+    name: Release
+    if: github.ref_type == 'tag'
+    needs: [packages, nix]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pakketten
+          path: dist
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            Installeren:
+
+            Debian / Ubuntu:
+                wget https://github.com/${{ github.repository }}/releases/latest/download/docrag_all.deb
+                sudo apt install ./docrag_all.deb
+
+            Fedora:
+                sudo dnf install https://github.com/${{ github.repository }}/releases/latest/download/docrag.noarch.rpm
+
+            NixOS: zie de README (`nix run github:${{ github.repository }} -- app`).

@@ -1,0 +1,9 @@
+[Unit]
+Description=docrag index ophalen (uit gedeelde map of via ssh)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStartPre=-/usr/bin/systemctl --user stop docrag-web.service
+ExecStart=/usr/bin/docrag sync
+ExecStopPost=-/usr/bin/systemctl --user start docrag-web.service

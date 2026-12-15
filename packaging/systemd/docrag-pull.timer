@@ -1,0 +1,10 @@
+[Unit]
+Description=docrag index wekelijks ophalen (op een laptop)
+
+[Timer]
+OnCalendar=Tue 12:17
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target

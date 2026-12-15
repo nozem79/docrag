@@ -1,0 +1,9 @@
+#!/bin/sh
+# Start docrag met de eigen Python-omgeving (gemaakt door docrag-setup).
+VENV=/var/lib/docrag/venv
+if [ ! -x "$VENV/bin/python" ] || ! "$VENV/bin/python" -c "" 2>/dev/null; then
+    echo "docrag: de Python-omgeving ontbreekt of werkt niet meer." >&2
+    echo "Maak hem (opnieuw) aan met: sudo docrag-setup" >&2
+    exit 1
+fi
+exec "$VENV/bin/python" /usr/share/docrag/docrag.py "$@"

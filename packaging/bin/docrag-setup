@@ -1,0 +1,43 @@
+#!/bin/sh
+# Maakt de Python-omgeving voor docrag en installeert chromadb.
+# Nodig na installatie, en opnieuw na een grote Python-upgrade van het systeem.
+set -e
+VENV=/var/lib/docrag/venv
+REQ=/usr/share/docrag/requirements.txt
+
+if [ "$(id -u)" != 0 ]; then
+    echo "Draai dit als root: sudo docrag-setup" >&2
+    exit 1
+fi
+
+mkdir -p /var/lib/docrag
+if [ -d "$VENV" ]; then
+    rm -rf "$VENV.old"
+    mv "$VENV" "$VENV.old"
+fi
+
+PY="${DOCRAG_PYTHON:-/usr/bin/python3}"
+echo "docrag: Python-omgeving maken in $VENV (chromadb downloaden, even geduld)..."
+if $PY -m venv "$VENV" \
+   && "$VENV/bin/pip" install --quiet --disable-pip-version-check -r "$REQ" \
+   && "$VENV/bin/python" -c "import chromadb"; then
+    # Systeempakket PyGObject (gi) beschikbaar maken voor het eigen app-venster.
+    SITE=$("$VENV/bin/python" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
+    GI=$($PY -c "import gi, os; print(os.path.dirname(gi.__file__))" 2>/dev/null || true)
+    if [ -n "$GI" ] && [ -d "$GI" ]; then
+        ln -sfn "$GI" "$SITE/gi"
+        echo "docrag: eigen app-venster beschikbaar (GTK/WebKit)."
+    else
+        echo "docrag: python3-gi niet gevonden; 'docrag app' opent dan in je browser."
+    fi
+    rm -rf "$VENV.old"
+    echo "docrag: klaar."
+else
+    echo "docrag: installeren mislukt (geen internet?)." >&2
+    rm -rf "$VENV"
+    if [ -d "$VENV.old" ]; then
+        mv "$VENV.old" "$VENV"
+        echo "docrag: de vorige omgeving is teruggezet." >&2
+    fi
+    exit 1
+fi

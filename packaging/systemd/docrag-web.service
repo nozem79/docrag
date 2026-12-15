@@ -1,0 +1,11 @@
+[Unit]
+Description=docrag webinterface (http://127.0.0.1:8484)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/docrag serve
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

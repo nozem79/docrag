@@ -1,0 +1,1222 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>docrag</title>
+<style>
+:root {
+  --bg: #f6f6f4; --panel: #ffffff; --side: #eeeeea; --text: #1d1d1b; --muted: #6b6b66;
+  --line: #dcdcd6; --accent: #2f6f4f; --accent-text: #ffffff; --user: #e4efe8;
+  --code: #f0f0ec; --danger: #a33;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161716; --panel: #1e201e; --side: #121312; --text: #e6e6e1; --muted: #9a9a93;
+    --line: #2f322f; --accent: #5fae86; --accent-text: #0d140f; --user: #24352b;
+    --code: #121412; --danger: #e07070;
+  }
+}
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+.bubble, .thinking, .sources, #vtext { user-select: text; -webkit-user-select: text; }
+body { font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Ubuntu, Cantarell, sans-serif;
+       background: var(--bg); color: var(--text); display: flex; }
+button, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel);
+         border-radius: 8px; padding: 6px 12px; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+
+#side { width: 270px; flex: none; background: var(--side); border-right: 1px solid var(--line);
+        display: flex; flex-direction: column; height: 100%; }
+#side header { padding: 14px; display: flex; gap: 8px; align-items: center; }
+#side header strong { flex: 1; font-size: 17px; }
+#chats { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+#side footer { border-top: 1px solid var(--line); padding: 10px 14px 14px; }
+#side footer .row { display: flex; gap: 6px; flex-wrap: wrap; }
+#side footer button { font-size: 13px; padding: 4px 10px; }
+#side footer .label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+#iostatus { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 1em; }
+.chat-item { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px;
+             cursor: pointer; }
+.chat-item:hover { background: var(--panel); }
+.chat-item.active { background: var(--panel); outline: 1px solid var(--line); }
+.chat-item .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-item .s { font-size: 12px; color: var(--muted); }
+.chat-item .del { border: none; background: none; color: var(--muted); padding: 2px 6px; font-size: 13px;
+                  display: none; }
+.chat-item:hover .del, .chat-item.active .del, .chat-item:focus-within .del { display: inline-block; }
+.chat-item .del:hover { color: var(--danger); }
+.chat-item .pin { border: none; background: none; color: var(--muted); padding: 2px 4px; line-height: 0;
+                  visibility: hidden; }
+.chat-item .pin svg { width: 15px; height: 15px; }
+.chat-item:hover .pin, .chat-item.active .pin, .chat-item.pinned .pin, .chat-item:focus-within .pin { visibility: visible; }
+.chat-item .pin:hover { color: var(--text); }
+.chat-item.pinned .pin { color: var(--accent); }
+.chat-item.pinned .pin svg path { fill: currentColor; }
+#chatfilter { padding: 0 14px 8px; }
+#chatfilter select { width: 100%; font-size: 13px; }
+.chat-group { font-size: 12px; color: var(--muted); padding: 10px 10px 4px; }
+.chat-none { font-size: 13px; color: var(--muted); padding: 8px 10px; }
+#version { font-size: 12px; color: var(--muted); margin-top: 10px; }
+
+#main { flex: 1; display: flex; flex-direction: column; height: 100%; min-width: 0; }
+#top { display: flex; gap: 10px; align-items: center; padding: 10px 16px;
+       border-bottom: 1px solid var(--line); background: var(--panel); }
+#top .title { flex: 1; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#top label { color: var(--muted); font-size: 13px; }
+select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 30px 6px 8px; color: var(--text);
+         background-color: var(--panel); -webkit-appearance: none; appearance: none;
+         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23888' stroke-width='1.6'/%3E%3C/svg%3E");
+         background-repeat: no-repeat; background-position: right 10px center; }
+select:focus { outline: none; border-color: var(--accent); }
+option { background: var(--panel); color: var(--text); }
+input, textarea { color: var(--text); background-color: var(--panel); }
+#menu { display: none; }
+
+#log { flex: 1; overflow-y: auto; padding: 20px 16px; }
+.wrap { max-width: 820px; margin: 0 auto; }
+.msg { margin: 0 0 18px; }
+.msg.user .bubble { background: var(--user); padding: 10px 14px; border-radius: 12px;
+                    margin-left: auto; max-width: 85%; width: fit-content; white-space: pre-wrap; }
+.msg.assistant .bubble { padding: 2px 2px; }
+.bubble p { margin: 0 0 10px; }
+.bubble h1, .bubble h2, .bubble h3, .bubble h4 { margin: 14px 0 8px; line-height: 1.3; }
+.bubble h1 { font-size: 20px; } .bubble h2 { font-size: 18px; } .bubble h3, .bubble h4 { font-size: 16px; }
+.bubble ul, .bubble ol { margin: 0 0 10px; padding-left: 24px; }
+.bubble code { background: var(--code); padding: 1px 5px; border-radius: 4px;
+               font: 13.5px ui-monospace, "DejaVu Sans Mono", monospace; }
+.codebox { position: relative; margin: 0 0 12px; }
+.codebox pre { background: var(--code); border: 1px solid var(--line); border-radius: 8px;
+               padding: 34px 12px 12px; overflow-x: auto; margin: 0; }
+.codebox pre code { background: none; padding: 0; }
+.codebox .copy { position: absolute; top: 6px; right: 6px; font-size: 12px; padding: 2px 8px; }
+.bubble a { color: var(--accent); }
+a.ref { text-decoration: none; font-size: 12px; vertical-align: super; padding: 0 2px; cursor: pointer; }
+.sources { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.sources summary { cursor: pointer; }
+.sources ol { margin: 6px 0 0; padding-left: 22px; }
+.sources a { color: var(--muted); cursor: pointer; word-break: break-all; }
+.sources a:hover { color: var(--accent); }
+.status { color: var(--muted); font-style: italic; }
+.model { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.thinking { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.thinking summary { cursor: pointer; }
+.thinking .tt { white-space: pre-wrap; border-left: 3px solid var(--line); padding: 4px 10px; margin-top: 6px;
+                max-height: 240px; overflow-y: auto; font-size: 13px; }
+.error { color: var(--danger); }
+.empty { color: var(--muted); text-align: center; margin-top: 18vh; }
+.empty h2 { color: var(--text); font-weight: 600; }
+
+#form { border-top: 1px solid var(--line); background: var(--panel); padding: 12px 16px; }
+#form .wrap { display: flex; gap: 10px; align-items: flex-end; }
+#q { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+     background: var(--bg); max-height: 200px; min-height: 44px; }
+#q:focus { outline: none; border-color: var(--accent); }
+
+#memdlg.dlg { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none;
+          align-items: center; justify-content: center; padding: 20px; z-index: 10; }
+#memdlg.open { display: flex; }
+#memdlg .box { background: var(--panel); border-radius: 12px; width: min(640px, 100%); max-height: 90vh; display: flex; flex-direction: column; }
+#memdlg header { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+#memdlg table { width: 100%; border-collapse: collapse; font-size: 14px; margin: 6px 0 14px; }
+#memdlg td, #memdlg th { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+#memdlg th { font-weight: 600; color: var(--muted); font-size: 12px; }
+#viewer { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none;
+          align-items: center; justify-content: center; padding: 20px; z-index: 10; }
+#viewer.open { display: flex; }
+#viewer .box { background: var(--panel); border-radius: 12px; width: min(900px, 100%);
+               max-height: 90vh; display: flex; flex-direction: column; }
+#viewer header { display: flex; gap: 10px; align-items: center; padding: 10px 14px;
+                 border-bottom: 1px solid var(--line); }
+#viewer header span { flex: 1; font-size: 13px; color: var(--muted); word-break: break-all; }
+#viewer pre { margin: 0; padding: 14px; overflow: auto; white-space: pre-wrap;
+              font: 13px/1.5 ui-monospace, "DejaVu Sans Mono", monospace; }
+
+@media (max-width: 760px) {
+  #side { position: fixed; z-index: 5; left: 0; top: 0; transform: translateX(-100%);
+          transition: transform .2s; box-shadow: 0 0 30px rgba(0,0,0,.3); }
+  body.side-open #side { transform: none; }
+  #menu { display: inline-block; }
+  #top label { display: none; }
+}
+
+/* ---------- instellingen / wizard ---------- */
+#setup { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none; z-index: 20;
+         align-items: center; justify-content: center; padding: 16px; }
+#setup.open { display: flex; }
+#setup .panel { background: var(--panel); border-radius: 14px; width: min(780px, 100%); max-height: 94vh;
+                display: flex; flex-direction: column; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+#setup .head { padding: 16px 20px 10px; border-bottom: 1px solid var(--line); }
+#setup .head h2 { margin: 0 0 8px; font-size: 19px; }
+#setup .steps { display: flex; gap: 6px; flex-wrap: wrap; }
+#setup .steps span { font-size: 12px; padding: 3px 9px; border-radius: 20px; border: 1px solid var(--line);
+                     color: var(--muted); cursor: pointer; }
+#setup .steps span.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+#setup .body { padding: 16px 20px; overflow-y: auto; flex: 1; }
+#setup .body p.intro { margin: 0 0 14px; color: var(--muted); }
+#setup .foot { display: flex; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); align-items: center; }
+#setup .foot .msg { flex: 1; font-size: 13px; color: var(--danger); }
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: var(--bg); }
+.card .cardhead { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.card .cardhead strong { flex: 1; }
+.grid { display: grid; grid-template-columns: 150px 1fr; gap: 8px 12px; align-items: center; }
+.grid label { font-size: 13px; color: var(--muted); }
+.grid input, .grid select, .field input { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px;
+                     background-color: var(--panel); }
+.grid select { padding-right: 30px; }
+.field { margin-bottom: 12px; }
+.field > label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+.checks label { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+#setup input[type=checkbox], #setup input[type=radio] { width: auto; margin: 0; flex: none; }
+#setup input, #setup select { color: var(--text); }
+.note { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.warn { font-size: 13px; color: var(--danger); margin: 8px 0 0; }
+.ok { color: var(--accent); }
+.bad { color: var(--danger); }
+.small { font-size: 12px; padding: 3px 9px; }
+.bar { height: 8px; background: var(--line); border-radius: 6px; overflow: hidden; margin: 8px 0; }
+.bar > div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+.bar.indet > div { width: 30%; animation: indet 1.2s infinite linear; }
+@keyframes indet { from { margin-left: -30%; } to { margin-left: 100%; } }
+#joblog { background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
+          font: 12px/1.45 ui-monospace, "DejaVu Sans Mono", monospace; max-height: 220px; overflow-y: auto;
+          white-space: pre-wrap; margin: 8px 0 0; }
+.emb-row { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.emb-row:last-child { border-bottom: none; }
+.emb-row .n { flex: 1; display: flex; gap: 10px; align-items: flex-start; }
+.src-row .where { font-size: 12px; color: var(--muted); word-break: break-all; }
+.kind { font-size: 11px; border: 1px solid var(--line); border-radius: 10px; padding: 1px 7px; color: var(--muted); margin-left: 4px; }
+.kind.ok { color: var(--accent); border-color: var(--accent); }
+.cand.sel { outline: 2px solid var(--accent); }
+.cand input[type=radio] { width: auto; margin: 0; }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } .grid label { margin-top: 4px; } }
+</style>
+</head>
+<body>
+<aside id="side">
+  <header><strong>docrag</strong><button class="primary" id="new">Nieuwe chat</button></header>
+  <div id="chatfilter"><select id="filter" aria-label="Chats filteren op systeem">
+    <option value="">Alle systemen</option></select></div>
+  <div id="chats"></div>
+  <footer>
+    <div class="row" style="margin-bottom:10px"><button id="settings-btn">Instellingen</button>
+      <button id="mem-btn">Videogeheugen</button></div>
+    <div class="label">Alle chats</div>
+    <div class="row">
+      <button id="exp-json" title="Volledige back-up, ook om te importeren">Export JSON</button>
+      <button id="exp-md" title="Leesbare Markdown-bestanden in een zip">Export Markdown</button>
+      <button id="imp">Importeren</button>
+    </div>
+    <input type="file" id="impfile" accept=".json,application/json" hidden>
+    <div id="iostatus"></div>
+    <div id="version"></div>
+  </footer>
+</aside>
+
+<main id="main">
+  <div id="top">
+    <button id="menu">Menu</button>
+    <div class="title" id="title">Nieuwe chat</div>
+    <label for="system">Systeem</label>
+    <select id="system"><option value="">Alle systemen</option></select>
+  </div>
+  <div id="log"><div class="wrap" id="msgs" role="log" aria-label="Gesprek" aria-live="off"></div></div>
+  <form id="form">
+    <div class="wrap">
+      <textarea id="q" rows="1" placeholder="Stel een vraag over Linux…" title="Enter = versturen, Shift+Enter = nieuwe regel"></textarea>
+      <button class="primary" id="send" type="submit">Vraag</button>
+    </div>
+  </form>
+</main>
+
+<div id="memdlg" class="dlg" role="dialog" aria-modal="true" aria-labelledby="memtitle">
+  <div class="box">
+    <header><span id="memtitle" style="font-weight:600;color:var(--text);font-size:15px">Videogeheugen</span>
+      <button id="memclose">Sluiten</button></header>
+    <div id="membody" style="padding:14px;overflow:auto"></div>
+  </div>
+</div>
+
+<div id="viewer">
+  <div class="box">
+    <header><span id="vpath"></span><button id="vclose">Sluiten</button></header>
+    <pre id="vtext"></pre>
+  </div>
+</div>
+
+<div id="setup">
+  <div class="panel">
+    <div class="head"><h2 id="setup-title">docrag instellen</h2><div class="steps" id="setup-steps"></div></div>
+    <div class="body" id="setup-body"></div>
+    <div class="foot">
+      <div class="msg" id="setup-msg"></div>
+      <button id="setup-close">Sluiten</button>
+      <button id="setup-prev">Vorige</button>
+      <button class="primary" id="setup-next">Volgende</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const state = { chatId: null, systems: {}, busy: false, abort: null, server: null };
+
+// ---------- API ----------
+async function api(path, opts = {}) {
+  if (opts.body && typeof opts.body !== "string") {
+    opts.body = JSON.stringify(opts.body);
+    opts.headers = { "Content-Type": "application/json" };
+  }
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+  return r.json();
+}
+
+// ---------- Markdown (eenvoudig, zonder externe bibliotheek) ----------
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function inline(s) {
+  const codes = [];
+  s = s.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  s = esc(s)
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\[(\d{1,2})\]/g, '<a class="ref" data-n="$1">[$1]</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[i])}</code>`);
+}
+
+function markdown(src) {
+  src = src.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim();
+  const out = [];
+  const parts = src.split(/^```[^\n]*\n?/m);
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) {
+      out.push(`<div class="codebox"><button class="copy" type="button">Kopieer</button><pre><code>${esc(part.replace(/\n$/, ""))}</code></pre></div>`);
+      return;
+    }
+    let list = null, para = [];
+    const flushPara = () => { if (para.length) { out.push(`<p>${inline(para.join(" "))}</p>`); para = []; } };
+    const flushList = () => { if (list) { out.push(`<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ""}>${list.items.map(x => `<li>${inline(x)}</li>`).join("")}</${list.tag}>`); list = null; } };
+    for (const line of part.split("\n")) {
+      let m;
+      if (!line.trim()) { flushPara(); flushList(); continue; }
+      if ((m = line.match(/^(#{1,4})\s+(.*)/))) { flushPara(); flushList(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
+      if ((m = line.match(/^\s*[-*+]\s+(.*)/)) || (m = line.match(/^\s*\d+[.)]\s+(.*)/))) {
+        const num = line.match(/^\s*(\d+)[.)]/);
+        const tag = num ? "ol" : "ul";
+        flushPara();
+        if (!list || list.tag !== tag) { flushList(); list = { tag, items: [], start: num ? +num[1] : 1 }; }
+        list.items.push(m[1]); continue;
+      }
+      if (list && /^\s{2,}/.test(line)) { list.items[list.items.length - 1] += " " + line.trim(); continue; }
+      flushList(); para.push(line.trim());
+    }
+    flushPara(); flushList();
+  });
+  return out.join("");
+}
+
+// ---------- weergave ----------
+function sourcesHtml(sources, model) {
+  const m = `<div class="model">${model ? esc(model) + " · " : ""}<a class="copy-answer" href="#" role="button">Antwoord kopiëren</a></div>`;
+  if (!sources || !sources.length) return m;
+  const items = sources.map(s =>
+    `<li><a data-key="${esc(s.key)}">${esc(s.key)}</a>${s.heading ? " — " + esc(s.heading) : ""}</li>`).join("");
+  return `<details class="sources"><summary>Bronnen (${sources.length})</summary><ol>${items}</ol></details>${m}`;
+}
+
+function addMessage(role, content, sources, model, thinking) {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  el.innerHTML = `<details class="thinking" hidden><summary>Gedachtegang</summary><div class="tt"></div></details>
+    <div class="bubble"></div><div class="src"></div>`;
+  el._sources = sources || [];
+  el._model = model || "";
+  if (thinking) setThinking(el, thinking, false);
+  setMessage(el, content, sources);
+  $("#msgs").appendChild(el);
+  return el;
+}
+
+function setMessage(el, content, sources) {
+  const b = el.querySelector(".bubble");
+  if (el.classList.contains("user")) b.textContent = content;
+  else b.innerHTML = markdown(content);
+  if (sources) el._sources = sources;
+  if (el.classList.contains("assistant")) el.querySelector(".src").innerHTML = sourcesHtml(el._sources, el._model);
+}
+
+function setThinking(el, text, live) {
+  const d = el.querySelector(".thinking");
+  d.hidden = false;
+  d.querySelector("summary").textContent = live ? "Denkt na…" : "Gedachtegang";
+  const tt = d.querySelector(".tt");
+  tt.textContent = text;
+  if (live) tt.scrollTop = tt.scrollHeight;
+}
+
+function scrollDown(force) {
+  const log = $("#log");
+  if (force || log.scrollHeight - log.scrollTop - log.clientHeight < 120) log.scrollTop = log.scrollHeight;
+}
+
+function showEmpty() {
+  const sys = $("#system").value;
+  $("#msgs").innerHTML = `<div class="empty"><h2>Waar kan ik mee helpen?</h2>
+    <p>Antwoorden komen uit je lokale documentatie${sys ? " voor " + esc(state.systems[sys]) : ""}.<br>
+    ${state.server ? "Model: " + esc(state.server.model) + " op " + esc(state.server.name)
+                   : '<span class="error">Geen AI-server bereikbaar.</span>'}</p>
+    ${state.indexCount === 0 ? '<p class="error">De index is nog leeg.</p><button class="primary" onclick="openSetup(4)">Instellingen openen</button>' : ""}</div>`;
+}
+
+const PIN_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3l6 6-3 1-4 4 1 5-2 2-4-4-5 5-1-1 5-5-4-4 2-2 5 1 4-4z"
+  fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+
+function chatFilter() {
+  try { return localStorage.getItem("docrag-chatfilter") || ""; } catch (e) { return ""; }
+}
+
+function fillFilter(chats) {
+  // keuzes: alle systemen, elk systeem met het aantal chats, en chats zonder systeem
+  const sel = $("#filter"), cur = sel.value || chatFilter();
+  const count = {};
+  for (const c of chats) count[c.system || "_none"] = (count[c.system || "_none"] || 0) + 1;
+  let html = `<option value="">Alle systemen (${chats.length})</option>`;
+  // ingestelde systemen, plus systemen die alleen nog in oude chats voorkomen
+  const ids = [...Object.keys(state.systems), ...Object.keys(count).filter(k => k !== "_none" && !(k in state.systems))];
+  for (const id of ids)
+    html += `<option value="${esc(id)}">${esc(state.systems[id] || id)} (${count[id] || 0})</option>`;
+  html += `<option value="_none">Zonder systeem (${count._none || 0})</option>`;
+  sel.innerHTML = html;
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : "";
+}
+
+function chatItem(c) {
+  const el = document.createElement("div");
+  el.className = "chat-item" + (c.id === state.chatId ? " active" : "") + (c.pinned ? " pinned" : "");
+  el.innerHTML = `<div class="t">${esc(c.title)}${c.system ? `<div class="s">${esc(state.systems[c.system] || c.system)}</div>` : ""}</div>
+    <button class="pin" title="${c.pinned ? "Losmaken" : "Vastpinnen"}" aria-label="${c.pinned ? "Losmaken" : "Vastpinnen"}"
+      aria-pressed="${c.pinned}">${PIN_SVG}</button>
+    <button class="del" title="Verwijderen">Verwijder</button>`;
+  el.onclick = () => openChat(c.id);
+  el.querySelector(".pin").onclick = async e => {
+    e.stopPropagation();
+    await api(`/api/chats/${c.id}`, { method: "PATCH", body: { pinned: !c.pinned } });
+    loadChats();
+  };
+  el.querySelector(".del").onclick = async e => {
+    e.stopPropagation();
+    if (!confirm(`Chat "${c.title}" verwijderen?`)) return;
+    await api(`/api/chats/${c.id}`, { method: "DELETE" });
+    if (state.chatId === c.id) newChat();
+    loadChats();
+  };
+  return el;
+}
+
+async function loadChats() {
+  const chats = await api("/api/chats");
+  fillFilter(chats);
+  const f = $("#filter").value;
+  const shown = chats.filter(c => !f || (f === "_none" ? !c.system : c.system === f));
+  const pinned = shown.filter(c => c.pinned), rest = shown.filter(c => !c.pinned);
+  const box = $("#chats");
+  box.innerHTML = "";
+  const group = (label, list) => {
+    if (!list.length) return;
+    if (pinned.length) box.insertAdjacentHTML("beforeend", `<div class="chat-group">${label}</div>`);
+    list.forEach(c => box.appendChild(chatItem(c)));
+  };
+  group("Vastgepind", pinned);
+  group("Recent", rest);
+  if (!shown.length && chats.length)
+    box.innerHTML = `<div class="chat-none">Geen chats voor ${esc($("#filter").selectedOptions[0].text.replace(/ \(\d+\)$/, ""))}.</div>`;
+}
+
+async function openChat(id) {
+  if (state.busy) return;
+  const data = await api(`/api/chats/${id}`);
+  state.chatId = id;
+  $("#title").textContent = data.chat.title;
+  $("#system").value = data.chat.system || "";
+  $("#msgs").innerHTML = "";
+  data.messages.forEach(m => addMessage(m.role, m.content, m.role === "assistant" ? (m.sources || []) : null, m.model, m.thinking));
+  if (!data.messages.length) showEmpty();
+  document.body.classList.remove("side-open");
+  scrollDown(true);
+  loadChats();
+}
+
+async function refreshServer() {
+  try { const c = await api("/api/config"); state.server = c.server; state.indexCount = c.index_count; } catch (e) {}
+}
+
+async function newChat() {
+  if (state.busy) return;
+  state.chatId = null;
+  $("#title").textContent = "Nieuwe chat";
+  showEmpty();
+  await refreshServer();
+  if (state.chatId === null && !$("#msgs").querySelector(".msg")) showEmpty();
+  document.body.classList.remove("side-open");
+  loadChats();
+  $("#q").focus();
+}
+
+$("#filter").addEventListener("change", e => {
+  try { localStorage.setItem("docrag-chatfilter", e.target.value); } catch (err) {}
+  loadChats();
+});
+
+// ---------- vraag versturen ----------
+async function ask(question) {
+  const system = $("#system").value;
+  if (!state.chatId) {
+    state.chatId = (await api("/api/chats", { method: "POST", body: { system } })).id;
+    $("#msgs").innerHTML = "";
+  }
+  $("#title").textContent = $("#title").textContent === "Nieuwe chat" ? question.slice(0, 60) : $("#title").textContent;
+  addMessage("user", question);
+  const el = addMessage("assistant", "");
+  el.querySelector(".bubble").innerHTML = '<span class="status">Zoeken in de documentatie…</span>';
+  scrollDown(true);
+
+  state.busy = true; setBusy();
+  state.abort = new AbortController();
+  let text = "", thinking = "";
+  const flush = () => {   // laatste stukje direct tekenen (voor een foutmelding of aan het eind)
+    if (el._raf) { cancelAnimationFrame(el._raf); el._raf = null; }
+    if (el._rafT) { cancelAnimationFrame(el._rafT); el._rafT = null; }
+    if (thinking) setThinking(el, thinking, false);
+    if (text) { setMessage(el, text); scrollDown(); }
+  };
+  try {
+    const r = await fetch(`/api/chats/${state.chatId}/messages`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, system }), signal: state.abort.signal });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        if (!line.trim()) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === "sources") {
+          setMessage(el, "", ev.sources);
+          el.querySelector(".bubble").innerHTML = '<span class="status">Antwoord schrijven…</span>';
+        } else if (ev.type === "model") {
+          el._model = ev.model; setMessage(el, text);
+        } else if (ev.type === "thinking") {
+          thinking += ev.text;
+          if (!el._rafT) el._rafT = requestAnimationFrame(() => {
+            el._rafT = null; setThinking(el, thinking, !text);
+            if (!text) el.querySelector(".bubble").innerHTML = '<span class="status">Denkt na…</span>';
+            scrollDown();
+          });
+        } else if (ev.type === "token") {
+          // Niet bij elk stukje opnieuw tekenen, maar hooguit één keer per schermverversing:
+          // bij lange antwoorden scheelt dat veel rekenwerk in de browser.
+          text += ev.text;
+          if (!el._raf) el._raf = requestAnimationFrame(() => {
+            el._raf = null; setMessage(el, text);
+            if (thinking) setThinking(el, thinking, false);
+            scrollDown();
+          });
+        } else if (ev.type === "error") {
+          flush();
+          el.querySelector(".bubble").insertAdjacentHTML("beforeend", `<p class="error">${esc(ev.message)}</p>`);
+        }
+      }
+    }
+    flush();
+    if (!text && !thinking && !el.querySelector(".bubble .error"))
+      el.querySelector(".bubble").innerHTML = '<p class="error">Geen antwoord ontvangen. Probeer het opnieuw.</p>';
+  } catch (e) {
+    flush();
+    if (e.name !== "AbortError")
+      el.querySelector(".bubble").insertAdjacentHTML("beforeend", `<p class="error">Fout: ${esc(e.message)}</p>`);
+    else
+      el.querySelector(".bubble").insertAdjacentHTML("beforeend", `<p class="status">(gestopt)</p>`);
+  } finally {
+    state.busy = false; state.abort = null; setBusy();
+    loadChats();
+  }
+}
+
+function setBusy() {
+  $("#send").textContent = state.busy ? "Stop" : "Vraag";
+  $("#send").classList.toggle("primary", !state.busy);
+}
+
+$("#form").onsubmit = e => {
+  e.preventDefault();
+  if (state.busy) { state.abort && state.abort.abort(); return; }
+  const q = $("#q").value.trim();
+  if (!q) return;
+  $("#q").value = ""; autosize();
+  ask(q);
+};
+$("#q").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#form").requestSubmit(); }
+});
+function autosize() { const q = $("#q"); q.style.height = "auto"; q.style.height = q.scrollHeight + 2 + "px"; }
+$("#q").addEventListener("input", autosize);
+
+$("#system").onchange = async () => {
+  if (state.chatId) {
+    await api(`/api/chats/${state.chatId}`, { method: "PATCH", body: { system: $("#system").value } });
+    loadChats();
+  } else showEmpty();
+  try { localStorage.setItem("docrag-system", $("#system").value); } catch (e) {}
+};
+
+$("#new").onclick = newChat;
+
+// ---------- exporteren en importeren ----------
+function download(url) {
+  const a = document.createElement("a");
+  a.href = url; document.body.appendChild(a); a.click(); a.remove();
+}
+$("#exp-json").onclick = () => download("/api/export");
+$("#exp-md").onclick = () => download("/api/export?format=md");
+$("#imp").onclick = () => $("#impfile").click();
+$("#impfile").onchange = async () => {
+  const file = $("#impfile").files[0];
+  $("#impfile").value = "";
+  if (!file) return;
+  $("#iostatus").textContent = "Importeren…";
+  try {
+    const res = await api("/api/import", { method: "POST", body: await file.text() });
+    $("#iostatus").textContent =
+      `${res.new} nieuwe chats, ${res.merged} samengevoegd` + (res.skipped ? `, ${res.skipped} overgeslagen` : "") + ".";
+    loadChats();
+    if (state.chatId) openChat(state.chatId);
+  } catch (e) {
+    $("#iostatus").textContent = "Importeren mislukt: " + e.message;
+  }
+};
+$("#menu").onclick = e => { e.stopPropagation(); document.body.classList.toggle("side-open"); };
+$("#main").addEventListener("click", () => document.body.classList.remove("side-open"));
+
+// ---------- klikken op bronnen, verwijzingen en kopieerknoppen ----------
+async function openDoc(key) {
+  $("#vpath").textContent = key;
+  $("#vtext").textContent = "Laden…";
+  $("#viewer").classList.add("open");
+  try {
+    const r = await fetch("/api/doc?key=" + encodeURIComponent(key));
+    $("#vtext").textContent = r.ok ? await r.text() : "Dit bronbestand staat niet op deze machine.";
+  } catch (e) { $("#vtext").textContent = "Fout: " + e.message; }
+}
+$("#msgs").addEventListener("click", e => {
+  const t = e.target;
+  if (t.matches(".copy-answer")) {
+    e.preventDefault();
+    const txt = t.closest(".msg").querySelector(".bubble").innerText;
+    const done = () => { t.textContent = "Gekopieerd"; setTimeout(() => t.textContent = "Antwoord kopiëren", 1500); };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(txt).then(done, () => {});
+    else { const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta);
+           ta.select(); document.execCommand("copy"); ta.remove(); done(); }
+    return;
+  }
+  if (t.matches(".sources a")) openDoc(t.dataset.key);
+  else if (t.matches("a.ref")) {
+    const msg = t.closest(".msg"), s = msg._sources && msg._sources[t.dataset.n - 1];
+    if (s) openDoc(s.key);
+  } else if (t.matches(".copy")) {
+    const code = t.parentElement.querySelector("code").textContent;
+    const done = () => { t.textContent = "Gekopieerd"; setTimeout(() => t.textContent = "Kopieer", 1500); };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(code).then(done);
+    else { const ta = document.createElement("textarea"); ta.value = code; document.body.appendChild(ta);
+           ta.select(); document.execCommand("copy"); ta.remove(); done(); }
+  }
+});
+$("#vclose").onclick = () => $("#viewer").classList.remove("open");
+$("#viewer").onclick = e => { if (e.target.id === "viewer") $("#viewer").classList.remove("open"); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#viewer").classList.remove("open"); });
+
+// ---------- start ----------
+(async () => {
+  const cfg = await reloadConfig();
+  try { const saved = localStorage.getItem("docrag-system"); if (saved !== null && saved in state.systems) $("#system").value = saved; } catch (e) {}
+  newChat();
+  if (!cfg.setup_done) openSetup(0);
+})();
+
+// =====================================================================
+// Instellingen en eerste-keer-wizard
+// =====================================================================
+const STEPS = ["AI-servers", "Zoekmodel", "Documentatie", "Bronnen", "Index"];
+const DEFAULT_URL = { "ollama": "http://localhost:11434", "ollama-cloud": "https://ollama.com",
+                      "openai": "https://api.openai.com/v1" };
+const W = { step: 0, s: null, servers: [], models: {}, test: {}, emb: null, jobTimer: null, embModel: "", embSel: [] };
+
+function newServer(type) {
+  const name = { "ollama": W.servers.length ? "server" + (W.servers.length + 1) : "lokaal",
+                 "ollama-cloud": "ollama-cloud", "openai": "openai" }[type];
+  return { name, orig_name: "", type, url: DEFAULT_URL[type], chat_model: "", auth: type === "ollama" ? "none" : "token",
+           api_key: "", username: "", password: "", has_key: false, has_password: false, think: "", keep_alive: "" };
+}
+
+async function openSetup(step = 0) {
+  W.s = await api("/api/settings");
+  W.servers = W.s.servers.map(x => ({ ...x, orig_name: x.name, api_key: "", password: "" }));
+  if (!W.servers.length) W.servers = [newServer("ollama")];
+  W.embModel = W.s.embedding.model;
+  W.embSel = [...W.s.embedding.servers];
+  W.emb = null; W.test = {};
+  W.role = W.s.sync.role; W.shareDir = W.s.sync.share_dir; W.avoidGpu = W.s.avoid_busy_gpu;
+  W.answerStyle = W.s.answer_style || "kort";
+  W.step = step;
+  $("#setup").classList.add("open");
+  document.body.classList.remove("side-open");
+  renderStep();
+  pollJob();
+}
+
+function closeSetup() {
+  $("#setup").classList.remove("open");
+  clearTimeout(W.jobTimer);
+  reloadConfig();
+}
+
+function setMsg(t) { $("#setup-msg").textContent = t || ""; }
+
+function renderStep() {
+  setMsg("");
+  $("#setup-title").textContent = W.s.setup_done ? "Instellingen" : "docrag instellen";
+  $("#setup-steps").innerHTML = STEPS.map((t, i) =>
+    `<span data-step="${i}" class="${i === W.step ? "on" : ""}">${i + 1}. ${t}</span>`).join("");
+  $("#setup-prev").style.visibility = W.step ? "visible" : "hidden";
+  $("#setup-next").textContent = W.step === STEPS.length - 1 ? "Klaar" : "Volgende";
+  $("#setup-close").style.display = W.s.setup_done ? "" : "none";
+  [renderServers, renderEmbedding, renderDocs, renderSources, renderIndex][W.step]();
+}
+
+// ---------- stap 1: AI-servers ----------
+function renderServers() {
+  const body = $("#setup-body");
+  body.innerHTML = `<p class="intro">Kies waar de antwoorden vandaan komen. docrag gebruikt de eerste server
+    die bereikbaar is. Zet je favoriete server dus bovenaan, met een reserve eronder.</p>
+    <div id="srvlist"></div>
+    <p class="note" style="margin:-4px 0 12px">Denken: sommige modellen (zoals qwen3, deepseek-r1 en gpt-oss) kunnen eerst
+      nadenken voordat ze antwoorden. Dat geeft soms betere antwoorden, maar duurt langer. De gedachtegang kun je
+      bij elk antwoord openklikken. Modellen die niet kunnen nadenken, negeren deze instelling. Bij gpt-oss kan
+      denken niet uit; "Uit" wordt daar "kort nadenken".</p>
+    <p class="note" style="margin:-4px 0 12px">Model in geheugen: hoe lang Ollama het model na een antwoord in het
+      videogeheugen houdt. "Direct vrijgeven" spaart geheugen, maar de volgende vraag start iets trager.
+      Het zoekmodel wordt na het indexeren altijd direct vrijgegeven.</p>
+    <div class="grid" style="margin:0 0 6px"><label for="answer-style">Lengte van antwoorden</label>
+      <select id="answer-style">${Object.entries(W.s.answer_styles || {kort: "Kort en bondig"}).map(([k, v]) =>
+        `<option value="${k}" ${k === W.answerStyle ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+    <p class="note" style="margin:0 0 14px">Kort en bondig: direct de oplossing, alleen de nodige stappen en commando's,
+      zonder inleiding of samenvatting. Geldt voor alle servers.</p>
+    <label class="checks" style="display:flex;gap:8px;align-items:flex-start;margin:0 0 14px">
+      <input type="checkbox" id="avoid-gpu" ${W.avoidGpu ? "checked" : ""}>
+      <span>Tijdens het indexeren vragen naar een andere server sturen, als die er is. Dan staan niet het zoekmodel
+        en een groot chatmodel tegelijk op de GPU van de computer die indexeert.</span></label>
+    <div class="row" style="display:flex;gap:8px;flex-wrap:wrap">
+      <button data-add="ollama">Ollama-server toevoegen</button>
+      <button data-add="ollama-cloud">Ollama Cloud toevoegen</button>
+      <button data-add="openai">OpenAI-compatibele API toevoegen</button>
+    </div>`;
+  const list = $("#srvlist");
+  W.servers.forEach((sv, i) => {
+    const ext = sv.type !== "ollama" || !/^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(sv.url);
+    const t = W.test[i] || {};
+    const keyPh = sv.has_key ? "opgeslagen (leeg laten = houden)" : (sv.type === "ollama-cloud" ? "sleutel van ollama.com/settings/keys" : "API-sleutel");
+    list.insertAdjacentHTML("beforeend", `
+    <div class="card">
+      <div class="cardhead"><strong>${i + 1}. ${esc(sv.name || "server")}</strong>
+        ${i ? `<button class="small" data-up="${i}">Omhoog</button>` : ""}
+        <button class="small" data-del="${i}">Verwijderen</button></div>
+      <div class="grid">
+        <label>Naam</label><input data-i="${i}" data-f="name" value="${esc(sv.name)}">
+        <label>Soort</label><select data-i="${i}" data-f="type">
+          ${Object.entries(W.s.server_types).map(([k, v]) => `<option value="${k}" ${k === sv.type ? "selected" : ""}>${
+            { "ollama": "Ollama (deze computer of je netwerk)", "ollama-cloud": "Ollama Cloud", "openai": "OpenAI-compatibele API" }[k] || v}</option>`).join("")}
+        </select>
+        <label>Adres</label><input data-i="${i}" data-f="url" value="${esc(sv.url)}" placeholder="${DEFAULT_URL[sv.type]}">
+        ${sv.type === "ollama" ? `<label>Beveiliging</label><select data-i="${i}" data-f="auth">
+            <option value="none" ${sv.auth === "none" ? "selected" : ""}>Geen</option>
+            <option value="token" ${sv.auth === "token" ? "selected" : ""}>Token (Bearer), bijv. achter een proxy</option>
+            <option value="basic" ${sv.auth === "basic" ? "selected" : ""}>Gebruikersnaam en wachtwoord</option></select>` : ""}
+        ${sv.auth === "token" ? `<label>API-sleutel</label><input type="password" data-i="${i}" data-f="api_key" value="${esc(sv.api_key || "")}" placeholder="${keyPh}" autocomplete="off">` : ""}
+        ${sv.auth === "basic" ? `<label>Gebruikersnaam</label><input data-i="${i}" data-f="username" value="${esc(sv.username || "")}">
+          <label>Wachtwoord</label><input type="password" data-i="${i}" data-f="password" value="${esc(sv.password || "")}" placeholder="${sv.has_password ? "opgeslagen (leeg laten = houden)" : ""}" autocomplete="off">` : ""}
+        <label>Chatmodel</label><input data-i="${i}" data-f="chat_model" value="${esc(sv.chat_model)}" list="models-${i}"
+          placeholder="${{ "ollama": "bijv. qwen3:8b", "ollama-cloud": "bijv. gpt-oss:120b", "openai": "bijv. gpt-4o-mini" }[sv.type]}">
+        <datalist id="models-${i}">${(W.models[i] || []).map(m => `<option value="${esc(m)}">`).join("")}</datalist>
+        ${sv.type !== "openai" ? `<label>Denken (thinking)</label><select data-i="${i}" data-f="think">
+          ${[["", "Standaard van het model"], ["off", "Uit: sneller antwoord"], ["on", "Aan: eerst nadenken, dan antwoorden"],
+             ["low", "Aan, kort nadenken"], ["medium", "Aan, gemiddeld"], ["high", "Aan, lang nadenken"]]
+            .map(([v, t]) => `<option value="${v}" ${(sv.think || "") === v ? "selected" : ""}>${t}</option>`).join("")}
+        </select>` : ""}
+        ${sv.type === "ollama" ? `<label>Model in geheugen</label><select data-i="${i}" data-f="keep_alive">
+          ${[["", "Standaard van Ollama (5 minuten na gebruik)"], ["0", "Direct vrijgeven na elk antwoord"],
+             ["1m", "1 minuut"], ["30m", "30 minuten"], ["-1", "Altijd houden"]]
+            .map(([v, t]) => `<option value="${v}" ${(sv.keep_alive || "") === v ? "selected" : ""}>${t}</option>`).join("")}
+        </select>` : ""}
+        <label></label><div><button class="small" data-test="${i}">Verbinding testen</button>
+          <span class="${t.ok ? "ok" : "bad"}" style="font-size:13px;margin-left:8px">${esc(t.text || "")}</span></div>
+      </div>
+      ${ext ? `<p class="note">Let op: je vragen en de gevonden stukken documentatie gaan naar deze dienst.</p>` : ""}
+    </div>`);
+  });
+}
+
+$("#setup-body").addEventListener("input", e => {
+  const t = e.target, i = t.dataset.i, f = t.dataset.f;
+  if (i === undefined || !f) return;
+  const sv = W.servers[i];
+  if (f === "type") {
+    if (!sv.url || sv.url === DEFAULT_URL[sv.type]) sv.url = DEFAULT_URL[t.value];
+    sv.type = t.value;
+    sv.auth = t.value === "ollama" ? (sv.auth === "basic" ? "basic" : "none") : "token";
+    W.test[i] = null; renderStep(); return;
+  }
+  sv[f] = t.value;
+  if (f === "auth") renderStep();
+});
+
+$("#setup-body").addEventListener("click", async e => {
+  const t = e.target, d = t.dataset;
+  if (d.add) { W.servers.push(newServer(d.add)); renderStep(); return; }
+  if (d.del !== undefined) {
+    if (W.servers.length === 1) return setMsg("Er moet minstens één server overblijven.");
+    W.servers.splice(+d.del, 1); W.test = {}; W.models = {}; renderStep(); return;
+  }
+  if (d.up !== undefined) {
+    const i = +d.up; [W.servers[i - 1], W.servers[i]] = [W.servers[i], W.servers[i - 1]];
+    W.test = {}; W.models = {}; renderStep(); return;
+  }
+  if (d.test !== undefined) {
+    const i = +d.test;
+    W.test[i] = { text: "Testen…" }; renderStep();
+    const r = await api("/api/test-server", { method: "POST", body: W.servers[i] }).catch(err => ({ ok: false, error: err.message }));
+    W.models[i] = r.models || [];
+    W.test[i] = r.ok ? { ok: true, text: `Verbonden, ${r.models.length} modellen gevonden` } : { ok: false, text: r.error };
+    if (r.ok && !W.servers[i].chat_model && r.models.length) W.servers[i].chat_model = r.models[0];
+    renderStep(); return;
+  }
+  if (d.pull) { startJob({ kind: "pull-model", server: d.pull, model: W.embModel }); return; }
+  if (d.srcUpdate) { startJob({ kind: "source", name: d.srcUpdate }); return; }
+  if (d.srcDel) {
+    if (!confirm(`Bron "${d.srcDel}" verwijderen? De opgehaalde bestanden en de stukken in de index verdwijnen.`)) return;
+    try { W.s = await api("/api/sources/delete", { method: "POST", body: { name: d.srcDel } }); renderStep(); }
+    catch (err) { setMsg(err.message); }
+    return;
+  }
+  if (t.id === "src-find") {
+    const url = $("#src-url").value.trim();
+    if (!url) return setMsg("Vul een link in.");
+    W.cands = null; W.candName = "";
+    try { W.lastJob = await api("/api/sources/discover", { method: "POST", body: { url } }); renderStep(); pollJob(); }
+    catch (err) { setMsg(err.message); }
+    return;
+  }
+  if (t.id === "src-addlocal") {
+    const path = $("#src-path").value.trim();
+    if (!path) return setMsg("Vul een map in.");
+    const name = path.replace(/\/+$/, "").split("/").pop() || "map";
+    try {
+      W.s = await api("/api/sources/add", { method: "POST", body: { kind: "local", path, name } });
+      W.lastJob = await api("/api/job"); renderStep(); pollJob();
+    } catch (err) { setMsg(err.message); }
+    return;
+  }
+  if (t.id === "src-add") {
+    const c = W.cands[W.candSel];
+    const body = { candidate: c, name: $("#cand-name").value.trim() || c.name,
+                   systems: [...document.querySelectorAll("#cand-sys input")].filter(x => x.checked).map(x => x.value),
+                   max_pages: $("#cand-max") ? +$("#cand-max").value : undefined };
+    try {
+      W.s = await api("/api/sources/add", { method: "POST", body });
+      W.cands = null; W.candName = ""; W.srcUrl = "";
+      W.lastJob = await api("/api/job"); renderStep(); pollJob();
+    } catch (err) { setMsg(err.message); }
+    return;
+  }
+  if (d.job) { startJob({ kind: d.job }); return; }
+  if (t.id === "emb-check") { checkEmbedding(); return; }
+  if (t.id === "job-stop") { api("/api/job-stop", { method: "POST", body: {} }); return; }
+});
+
+$("#setup-body").addEventListener("change", async e => {
+  const t = e.target;
+  if (t.id === "avoid-gpu") { W.avoidGpu = t.checked; return; }
+  if (t.id === "answer-style") { W.answerStyle = t.value; return; }
+  if (t.dataset.cand !== undefined) { W.candSel = +t.dataset.cand; W.candName = ""; renderCandidates(); return; }
+  if (t.dataset.srcToggle) {
+    try { W.s = await api("/api/sources/toggle", { method: "POST", body: { name: t.dataset.srcToggle, enabled: t.checked } }); renderStep(); }
+    catch (err) { setMsg(err.message); }
+  }
+});
+$("#setup-body").addEventListener("input", e => { if (e.target.id === "cand-name") W.candName = e.target.value; });
+
+$("#setup-steps").addEventListener("click", async e => {
+  const n = e.target.dataset.step;
+  if (n === undefined || +n === W.step) return;
+  if (+n > W.step && !(await saveStep())) return;
+  W.step = +n; renderStep();
+});
+
+// ---------- stap 2: zoekmodel ----------
+function renderEmbedding() {
+  const idx = W.s.index_model;
+  $("#setup-body").innerHTML = `<p class="intro">Het zoekmodel (embeddingmodel) zet tekst om in getallen, zodat
+    docrag de passende stukken documentatie vindt. Gebruik op al je computers hetzelfde zoekmodel.
+    Ollama Cloud biedt meestal geen zoekmodellen; gebruik daarvoor een eigen Ollama.</p>
+    <div class="field"><label>Zoekmodel</label><input id="emb-model" value="${esc(W.embModel)}" placeholder="bge-m3"></div>
+    ${idx && idx !== W.embModel ? `<p class="warn">Je index is gemaakt met ${esc(idx)}. Na wijzigen wordt hij bij het indexeren opnieuw opgebouwd.</p>` : ""}
+    <div class="field"><label>Servers voor het zoekmodel (in deze volgorde geprobeerd)</label>
+      <div class="card" id="emb-list"></div></div>
+    <button id="emb-check">Controleren of het model aanwezig is</button>
+    <div id="jobpanel"></div>`;
+  const list = $("#emb-list");
+  W.servers.forEach(sv => {
+    const st = W.emb && W.emb.servers.find(x => x.name === sv.name);
+    let status = "";
+    if (st) {
+      if (!st.reachable) status = `<span class="bad">niet bereikbaar</span>`;
+      else if (st.available) status = `<span class="ok">model aanwezig</span>`;
+      else status = `<span class="bad">model ontbreekt</span>` +
+        (sv.type === "ollama" ? ` <button class="small" data-pull="${esc(sv.name)}">Downloaden</button>` : "");
+    }
+    list.insertAdjacentHTML("beforeend", `<div class="emb-row">
+      <label class="n"><input type="checkbox" data-emb="${esc(sv.name)}" ${W.embSel.includes(sv.name) ? "checked" : ""}>
+        ${esc(sv.name)} <span style="color:var(--muted);font-size:12px">(${esc(sv.url)})</span></label>${status}</div>`);
+  });
+  $("#emb-model").oninput = e => { W.embModel = e.target.value.trim(); };
+  list.onchange = e => {
+    const n = e.target.dataset.emb; if (!n) return;
+    W.embSel = W.servers.map(s => s.name).filter(x => x === n ? e.target.checked : W.embSel.includes(x));
+  };
+  renderJob(W.lastJob);
+}
+
+async function checkEmbedding() {
+  $("#emb-check").textContent = "Controleren…";
+  W.emb = await api("/api/check-embedding", { method: "POST", body: { model: W.embModel } }).catch(() => null);
+  renderStep();
+}
+
+// ---------- stap 3: documentatie ----------
+function renderDocs() {
+  $("#setup-body").innerHTML = `<p class="intro">Kies over welke systemen docrag documentatie ophaalt.
+    Je kunt dit later aanpassen.</p>
+    <div class="field checks" id="sys-list">
+      ${Object.entries(W.s.systems_all).map(([k, v]) => `<label><input type="checkbox" value="${k}" ${W.s.systems.includes(k) ? "checked" : ""}> ${esc(v)}</label>`).join("")}
+      <label><input type="checkbox" id="man-en" ${W.s.man_enabled ? "checked" : ""}> Manpages van deze computer</label>
+    </div>
+    <div class="field"><label>Map voor chats (laat synchroniseren met Syncthing of Nextcloud om ze op al je computers te hebben)</label>
+      <input id="chats-dir" value="${esc(W.s.chats_dir)}"></div>
+    <h3 style="margin:18px 0 8px;font-size:16px">Deze computer</h3>
+    <div class="field checks" id="role-list">
+      <label><input type="radio" name="role" value="maker" ${W.role === "maker" ? "checked" : ""}>
+        Maakt zelf de index (bijvoorbeeld je desktop)</label>
+      <label><input type="radio" name="role" value="reader" ${W.role === "reader" ? "checked" : ""}>
+        Haalt de index uit een gedeelde map, bijvoorbeeld in Nextcloud (laptops)</label>
+      <label><input type="radio" name="role" value="ssh" ${W.role === "ssh" ? "checked" : ""}>
+        Haalt de index via ssh van een andere computer</label>
+    </div>
+    <div class="field" id="share-field" style="${W.role === "ssh" ? "display:none" : ""}">
+      <label>${W.role === "reader" ? "Gedeelde map waar de index staat" :
+        "Index delen via deze map (optioneel; laat leeg als je niet deelt). Na elke indexering zet docrag hier een kopie."}</label>
+      <input id="share-dir" value="${esc(W.shareDir)}" placeholder="bijv. ~/Nextcloud/docrag"></div>
+    <div class="field" id="host-field" style="${W.role === "ssh" ? "" : "display:none"}">
+      <label>ssh-naam van de computer die indexeert</label>
+      <input id="index-host" value="${esc(W.s.index_host)}" placeholder="bijv. desktop"></div>
+    <p class="note">Gebruik niet dezelfde map als voor de chats.</p>`;
+  document.querySelectorAll("#role-list input").forEach(r => r.onchange = () => {
+    W.role = r.value; W.shareDir = $("#share-dir").value; renderDocsKeep();
+  });
+  $("#share-dir").oninput = e => { W.shareDir = e.target.value; };
+}
+
+function renderDocsKeep() {
+  // keuzes bewaren bij opnieuw tekenen
+  const sys = [...document.querySelectorAll("#sys-list input[value]")].filter(c => c.checked).map(c => c.value);
+  const man = $("#man-en").checked, chats = $("#chats-dir").value;
+  renderDocs();
+  document.querySelectorAll("#sys-list input[value]").forEach(c => { c.checked = sys.includes(c.value); });
+  $("#man-en").checked = man; $("#chats-dir").value = chats;
+}
+
+// ---------- stap 4: bronnen ----------
+function renderSources() {
+  const rows = W.s.sources.map(x => `<div class="emb-row src-row">
+      <label class="n"><input type="checkbox" data-src-toggle="${esc(x.name)}" ${x.enabled ? "checked" : ""}>
+        <span><strong>${esc(x.name)}</strong> <span class="kind">${esc(x.kind_label)}</span>
+        ${x.systems && x.systems.length ? `<span class="kind">${x.systems.map(k => esc(W.s.systems_all[k] || k)).join(", ")}</span>` : ""}
+        ${x.enabled && !x.active ? '<span class="kind">uit via systemen</span>' : ""}<br>
+        <span class="where">${esc(x.where)}${x.files ? " · " + x.files + " bestanden in index" : ""}</span></span></label>
+      ${W.s.sync.role !== "reader" && (x.kind === "web" || x.kind === "git") ? `<button class="small" data-src-update="${esc(x.name)}">Bijwerken</button>` : ""}
+      ${W.s.sync.role !== "reader" && x.own ? `<button class="small" data-src-del="${esc(x.name)}">Verwijderen</button>` : ""}
+    </div>`).join("");
+  const reader = W.s.sync.role === "reader";
+  $("#setup-body").innerHTML = `<p class="intro">Hier staan alle bronnen waarin docrag zoekt. Zet een bron uit om er
+    tijdelijk niet in te zoeken (hij blijft in de index).
+    ${reader ? "Deze computer haalt de index uit een gedeelde map. Bronnen toevoegen of verwijderen doe je op de computer die indexeert; de lijst komt vanzelf mee."
+             : "Je kunt ook documentatie van een ander programma toevoegen."}</p>
+    <div class="card">${rows || '<p class="note">Nog geen bronnen. Haal eerst de index op (stap 5).</p>'}</div>
+    ${reader ? '<div id="jobpanel"></div>' : `<h3 style="margin:18px 0 8px;font-size:16px">Bron toevoegen</h3>
+    <div class="field"><label>Link naar een programma, documentatiesite of git-repo. docrag zoekt zelf waar de documentatie staat.</label>
+      <div style="display:flex;gap:8px"><input id="src-url" placeholder="bijv. https://syncthing.net" value="${esc(W.srcUrl || "")}">
+      <button class="primary" id="src-find" style="white-space:nowrap">Zoeken</button></div></div>
+    <div class="field"><label>Of een map op deze computer (met .md-, .html-, .txt-, .rst- of .adoc-bestanden)</label>
+      <div style="display:flex;gap:8px"><input id="src-path" placeholder="bijv. ~/notities">
+      <button id="src-addlocal" style="white-space:nowrap">Map toevoegen</button></div></div>
+    <div id="src-cands"></div>
+    <div id="jobpanel"></div>`}`;
+  if (reader) { renderJob(W.lastJob); return; }
+  $("#src-url").oninput = e => { W.srcUrl = e.target.value; };
+  $("#src-url").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#src-find").click(); } };
+  renderCandidates();
+  renderJob(W.lastJob);
+}
+
+function renderCandidates() {
+  const box = $("#src-cands");
+  if (!box || !W.cands) return;
+  if (!W.cands.length) { box.innerHTML = '<p class="warn">Geen documentatie gevonden. Probeer de link van de documentatiesite zelf, of van de git-repo.</p>'; return; }
+  const how = { llms: "llms.txt (lijst van de site zelf)", sitemap: "sitemap", crawl: "links volgen" };
+  const c = W.cands[W.candSel] || W.cands[0];
+  box.innerHTML = `<p class="intro" style="margin-top:14px">Gevonden. Kies de juiste bron:</p>` +
+    W.cands.map((x, i) => `<label class="card cand ${i === W.candSel ? "sel" : ""}" style="display:block;cursor:pointer">
+      <div class="cardhead"><input type="radio" name="cand" data-cand="${i}" ${i === W.candSel ? "checked" : ""}>
+        <strong>${x.kind === "git" ? "Git-repo: " + esc(x.title) : "Website: " + esc(x.prefixes[0])}</strong>
+        ${x.recommended ? '<span class="kind ok">aanbevolen</span>' : ""}</div>
+      <div class="note" style="margin:0">${x.kind === "git" ? `${x.pages} documentatiebestanden` :
+        `${x.pages ? "ongeveer " + x.pages + " pagina's" : "aantal pagina's onbekend"}, via ${how[x.method]}`}
+        ${x.title && x.kind === "web" ? " · " + esc(x.title) : ""} · gevonden via ${esc(x.reason || "")}</div>
+      ${x.samples && x.samples.length ? `<div class="note">Bijvoorbeeld: ${x.samples.slice(0, 4).map(esc).join(", ")}</div>` : ""}
+      ${(x.warnings || []).map(w => `<p class="warn">${esc(w)}</p>`).join("")}
+      ${x.preview ? `<details class="note"><summary>Voorbeeld van de tekst zoals docrag die leest</summary>
+        <pre style="white-space:pre-wrap;font-size:12px;max-height:180px;overflow:auto">${esc(x.preview)}</pre></details>` : ""}
+    </label>`).join("") + `
+    <div class="card"><div class="grid">
+      <label>Naam</label><input id="cand-name" value="${esc(W.candName || c.name)}">
+      <label>Hoort bij</label><div class="checks" id="cand-sys" style="display:flex;gap:14px;flex-wrap:wrap">
+        ${Object.entries(W.s.systems_all).map(([k, v]) => `<label><input type="checkbox" value="${k}"> ${esc(v)}</label>`).join("")}</div>
+      ${c.kind === "web" ? `<label>Maximaal pagina's</label><input id="cand-max" type="number" min="10" max="50000" value="2000">` : ""}
+      <label></label><div><button class="primary" id="src-add">Toevoegen en ophalen</button>
+        <span class="note">Niets aangevinkt bij "Hoort bij" = geldt voor alle systemen.</span></div>
+    </div></div>`;
+}
+
+// ---------- stap 5: index ----------
+function fmtSize(n) {
+  n = n || 0;
+  return n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : n >= 1048576 ? Math.round(n / 1048576) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+}
+
+function fmtDate(iso) {
+  if (!iso) return "?";
+  try { return new Date(iso).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" }); } catch (e) { return iso; }
+}
+
+function renderIndex() {
+  const sy = W.s.sync, r = sy.remote;
+  const remoteTxt = r ? `kopie van <strong>${esc(r.machine || "?")}</strong>, gemaakt op ${fmtDate(r.created)}
+      (${fmtSize(r.size)})` : "nog geen kopie gevonden";
+  if (sy.role === "reader") {
+    $("#setup-body").innerHTML = `<p class="intro">Deze computer haalt de index uit <code>${esc(sy.share_dir)}</code>.
+      docrag kijkt bij het starten en daarna elk half uur of er een nieuwere kopie is.</p>
+      <div class="card"><div class="grid">
+        <label>In de gedeelde map</label><div>${remoteTxt}</div>
+        <label>Op deze computer</label><div>${sy.local ? `kopie van ${esc(sy.local.machine || "?")}, ${fmtDate(sy.local.created)}` : "nog niets"}
+          · ${W.s.index_count} stukken</div>
+      </div></div>
+      <button class="primary" data-job="sync">Nu controleren en ophalen</button>
+      <p class="note">Nog niets in de map? Controleer of Nextcloud klaar is met synchroniseren, en of de computer
+        die indexeert dezelfde map heeft ingesteld.</p>
+      <div id="jobpanel"></div>`;
+    renderJob(W.lastJob);
+    return;
+  }
+  $("#setup-body").innerHTML = `<p class="intro">De index bevat nu <strong>${W.s.index_count}</strong> stukken documentatie.
+    De eerste keer ophalen en indexeren kan lang duren (soms meer dan een uur). Je kunt dit venster sluiten;
+    het gaat door zolang docrag open is.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="primary" data-job="update">Documentatie ophalen en indexeren</button>
+      <button data-job="index">Alleen indexeren</button>
+      <button data-job="rebuild">Index opnieuw opbouwen</button>
+    </div>
+    ${sy.role === "maker" && sy.share_dir ? `<div class="card" style="margin-top:14px"><div class="grid">
+        <label>Gedeeld via</label><div><code>${esc(sy.share_dir)}</code></div>
+        <label>Laatste kopie</label><div>${remoteTxt}</div>
+        <label></label><div><button class="small" data-job="publish">Nu delen</button>
+          <span class="note">Gebeurt ook vanzelf na elke indexering.</span></div></div></div>` : ""}
+    ${sy.role === "ssh" ? `<p class="note">Deze computer haalt de index via ssh van ${esc(W.s.index_host)}: gebruik
+      <code>docrag sync</code> in een terminal (sluit docrag eerst), of zet de wekelijkse taak aan:
+      <code>systemctl --user enable --now docrag-pull.timer</code>.</p>` : ""}
+    <div id="jobpanel"></div>`;
+  renderJob(W.lastJob);
+}
+
+// ---------- achtergrondtaak ----------
+async function startJob(body) {
+  try { W.lastJob = await api("/api/job", { method: "POST", body }); renderJob(W.lastJob); pollJob(); }
+  catch (e) { setMsg(e.message); }
+}
+
+function renderJob(j) {
+  const p = $("#jobpanel");
+  if (!p || !j || !j.kind) { if (p) p.innerHTML = ""; return; }
+  const pct = j.progress == null ? null : Math.round(j.progress * 100);
+  p.innerHTML = `<div class="card" style="margin-top:14px">
+    <div class="cardhead"><strong>${esc(j.title)}${j.running ? "" : (j.error ? " — mislukt" : " — klaar")}</strong>
+      ${j.running ? `<button class="small" id="job-stop">Stoppen</button>` : ""}</div>
+    ${j.running ? `<div class="bar ${pct == null ? "indet" : ""}"><div style="width:${pct || 0}%"></div></div>
+      <div class="note">${pct == null ? "" : pct + "% "}${esc(j.status || "")}</div>` : ""}
+    <div id="joblog">${esc(j.lines.join("\n"))}</div></div>`;
+  const log = $("#joblog"); log.scrollTop = log.scrollHeight;
+}
+
+async function pollJob() {
+  clearTimeout(W.jobTimer);
+  if (!$("#setup").classList.contains("open")) return;
+  try {
+    const j = await api("/api/job");
+    const wasRunning = W.lastJob && W.lastJob.running;
+    W.lastJob = j; renderJob(j);
+    if (wasRunning && !j.running) {
+      W.s = await api("/api/settings");
+      if (j.kind === "pull-model") W.emb = await api("/api/check-embedding", { method: "POST", body: { model: W.embModel } }).catch(() => null);
+      if (j.kind === "discover" && j.result) {
+        W.cands = j.result.candidates;
+        W.candSel = Math.max(0, W.cands.findIndex(c => c.recommended));
+      }
+      renderStep();
+    }
+  } catch (e) {}
+  W.jobTimer = setTimeout(pollJob, (W.lastJob && W.lastJob.running) ? 1000 : 4000);
+}
+
+// ---------- opslaan per stap ----------
+async function saveStep() {
+  setMsg("");
+  let body;
+  if (W.step === 0) {
+    if (!W.servers.some(s => s.chat_model.trim())) { setMsg("Vul bij minstens één server een chatmodel in."); return false; }
+    const names = W.servers.map(s => s.name.trim());
+    if (names.some(n => !n) || new Set(names).size !== names.length) { setMsg("Geef elke server een eigen naam."); return false; }
+    body = { servers: W.servers, avoid_busy_gpu: !!($("#avoid-gpu") && $("#avoid-gpu").checked),
+             answer_style: W.answerStyle || "kort" };
+  } else if (W.step === 1) {
+    if (!W.embModel) { setMsg("Vul een zoekmodel in."); return false; }
+    if (!W.embSel.length) { setMsg("Kies minstens één server voor het zoekmodel."); return false; }
+    body = { embedding: { model: W.embModel, servers: W.embSel } };
+  } else if (W.step === 2) {
+    body = { systems: [...document.querySelectorAll("#sys-list input[value]")].filter(c => c.checked).map(c => c.value),
+             man_enabled: $("#man-en").checked, chats_dir: $("#chats-dir").value, index_host: $("#index-host").value,
+             role: W.role, share_dir: $("#share-dir").value.trim() };
+    if (!body.systems.length && !body.man_enabled) { setMsg("Kies minstens één systeem."); return false; }
+    if (W.role === "reader" && !body.share_dir) { setMsg("Vul de gedeelde map in waar de index staat."); return false; }
+    if (W.role === "ssh" && !body.index_host.trim()) { setMsg("Vul de ssh-naam in van de computer die indexeert."); return false; }
+    if (body.share_dir && body.share_dir.replace(/\/+$/, "") === body.chats_dir.replace(/\/+$/, "")) {
+      setMsg("Gebruik voor de index een andere map dan voor de chats."); return false; }
+  } else if (W.step === 3) {
+    return true;   // bronnen worden direct opgeslagen
+  } else {
+    body = { setup_done: true };
+  }
+  try {
+    const old = W.servers;
+    W.s = await api("/api/settings", { method: "POST", body });
+    // Na opslaan: namen bijwerken, ingevulde sleutels niet opnieuw tonen
+    W.servers = W.s.servers.map((x, i) => ({ ...x, orig_name: x.name, api_key: "", password: "" }));
+    if (W.step === 0) {
+      // embedding-selectie volgt hernoemde of verwijderde servers
+      W.embSel = W.s.embedding.servers.filter(n => W.s.servers.some(s => s.name === n));
+      if (!W.embSel.length) W.embSel = W.s.servers.filter(s => s.type === "ollama").map(s => s.name);
+    }
+    return true;
+  } catch (e) { setMsg(e.message); return false; }
+}
+
+$("#setup-next").onclick = async () => {
+  if (!(await saveStep())) return;
+  if (W.step === STEPS.length - 1) { closeSetup(); return; }
+  W.step++; renderStep();
+};
+$("#setup-prev").onclick = () => { if (W.step) { W.step--; renderStep(); } };
+$("#setup-close").onclick = closeSetup;
+$("#settings-btn").onclick = () => openSetup(0);
+
+async function reloadConfig() {
+  const cfg = await api("/api/config");
+  $("#version").textContent = "docrag " + cfg.version;
+  state.server = cfg.server; state.indexCount = cfg.index_count;
+  const sel = $("#system"), cur = sel.value;
+  sel.innerHTML = '<option value="">Alle systemen</option>';
+  state.systems = {};
+  for (const s of cfg.systems) {
+    state.systems[s.id] = s.label;
+    sel.insertAdjacentHTML("beforeend", `<option value="${esc(s.id)}">${esc(s.label)}</option>`);
+  }
+  if (cur in state.systems) sel.value = cur;
+  if (!state.chatId) showEmpty();
+  return cfg;
+}
+
+// ---------- videogeheugen ----------
+function gb(n) { return (n / 1073741824).toFixed(1) + " GB"; }
+
+function renderMemory(data, msg) {
+  const parts = data.servers.map(sv => {
+    if (sv.error) return `<p><strong>${esc(sv.server)}</strong>: niet bereikbaar</p>`;
+    if (!sv.models.length) return `<p><strong>${esc(sv.server)}</strong>: geen modellen in het geheugen</p>`;
+    return `<p style="margin:0"><strong>${esc(sv.server)}</strong> <span class="note">${esc(sv.url)}</span></p>
+      <table><tr><th>Model</th><th>Grootte</th><th>Op de GPU</th><th></th></tr>
+      ${sv.models.map(m => `<tr><td>${esc(m.name)}</td><td>${gb(m.size)}</td>
+        <td>${m.size_vram ? gb(m.size_vram) + (m.size_vram < m.size ? " (rest op CPU)" : "") : "niets (CPU)"}</td>
+        <td>${m.docrag ? '<span class="kind ok">docrag</span>' : '<span class="kind">ander programma</span>'}</td></tr>`).join("")}
+      </table>`;
+  }).join("");
+  $("#membody").innerHTML = (msg ? `<p class="note">${esc(msg)}</p>` : "") +
+    (parts || '<p class="note">Geen eigen Ollama-servers ingesteld.</p>') +
+    `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">
+       <button class="primary" id="mem-free">Modellen van docrag vrijgeven</button>
+       <button id="mem-free-all">Alle modellen vrijgeven</button>
+       <button id="mem-refresh">Vernieuwen</button></div>
+     <p class="note">"Op de GPU" kleiner dan "Grootte" betekent dat het model niet helemaal in het videogeheugen past;
+       dan draait een deel op de processor en is het trager.</p>`;
+}
+
+async function openMemory() {
+  $("#memdlg").classList.add("open");
+  $("#membody").innerHTML = '<p class="status">Ophalen…</p>';
+  try { renderMemory(await api("/api/memory")); } catch (e) { $("#membody").innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+}
+
+$("#mem-btn").onclick = openMemory;
+$("#memclose").onclick = () => $("#memdlg").classList.remove("open");
+$("#memdlg").onclick = async e => {
+  if (e.target.id === "memdlg") { $("#memdlg").classList.remove("open"); return; }
+  if (e.target.id === "mem-refresh") return openMemory();
+  if (e.target.id === "mem-free" || e.target.id === "mem-free-all") {
+    e.target.textContent = "Bezig…";
+    try {
+      const r = await api("/api/memory/free", { method: "POST", body: { all: e.target.id === "mem-free-all" } });
+      renderMemory(r, r.freed.length ? "Vrijgegeven: " + r.freed.join(", ") : "Er stond niets in het geheugen om vrij te geven.");
+    } catch (err) { $("#membody").insertAdjacentHTML("afterbegin", `<p class="error">${esc(err.message)}</p>`); }
+  }
+};
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#memdlg").classList.remove("open"); });
+
+setInterval(() => fetch("/api/ping").catch(() => {}), 20000);
+</script>
+</body>
+</html>

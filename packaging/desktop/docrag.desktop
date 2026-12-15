@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=docrag
+GenericName=Linux-vraagbaak
+Comment=Offline vraagbaak over Linux-documentatie met Ollama
+Exec=docrag app
+Icon=docrag
+Terminal=false
+Categories=Utility;Documentation;Development;
+Keywords=linux;documentatie;ollama;ai;debian;ubuntu;fedora;nixos;
+StartupWMClass=docrag

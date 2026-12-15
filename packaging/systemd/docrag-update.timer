@@ -1,0 +1,10 @@
+[Unit]
+Description=docrag wekelijks bijwerken (op de desktop)
+
+[Timer]
+OnCalendar=Mon 03:17
+Persistent=true
+RandomizedDelaySec=30m
+
+[Install]
+WantedBy=timers.target

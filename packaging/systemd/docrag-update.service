@@ -1,0 +1,8 @@
+[Unit]
+Description=docrag documentatie ophalen en indexeren (op de desktop)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docrag update
+ExecStartPost=-/usr/bin/systemctl --user try-restart docrag-web.service
