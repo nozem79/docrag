@@ -41,6 +41,9 @@ Nederlandse handleiding: [HANDLEIDING.md](HANDLEIDING.md).
    Pins are synced along with your chats and included in export and import.
    The version number is shown at the bottom left.
 
+   To change a question: hover over it and choose "Edit". Under each answer there is "Regenerate".
+   In both cases the messages after that question are removed.
+
    You can select text in the window and copy it with the right mouse button (this also works
    with screen readers such as VoxFox). Zoom with Ctrl+plus and Ctrl+minus.
 
@@ -72,6 +75,11 @@ language of your question.
 - Answer length: "Short and to the point" (default), "Normal" or "Detailed with explanation".
   Short and to the point means: the solution straight away, only the steps and commands you need,
   no introduction or summary. This applies to all servers. Small models do not always follow it.
+- Sources per question (step 1): how many pieces of documentation go with each question (3 to 8, default 6).
+  Fewer is faster, especially on a computer without a graphics card.
+- Context size (per Ollama server): how much text the model can read per question. Automatic gives
+  enough room (8192 to 32768). A fixed, smaller value makes the model use less memory; docrag then
+  shortens the text (first fewer sources, then older messages from the conversation).
 - docrag uses the first server that is reachable. If it goes away, docrag switches to the
   next one. Each answer shows which model and which server gave it.
 - With an external service, your question, the documentation found and the latest messages

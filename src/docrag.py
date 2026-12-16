@@ -51,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 
-VERSION = "1.7.0"
+VERSION = "1.7.1"
 EXTS = {".md", ".markdown", ".html", ".htm", ".txt", ".rst", ".adoc"}
 BATCH = 32
 COLLECTION = "docs"
@@ -663,6 +663,11 @@ def _http(server, method, path, body=None, timeout=600):
             hint = (tr(" Download het via Instellingen > Zoekmodel, of met: ollama pull {body_model}", body_model=body['model'])
                     if server.get("type") == "ollama" else "")
             raise AIError(tr("{server_name}: model '{body_model}' niet gevonden.{hint}", server_name=server['name'], body_model=body['model'], hint=hint))
+        m = re.search(r"request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)", detail)
+        if m:
+            raise AIError(tr("{server_name}: de vraag met documentatie is te lang voor het model ({n} woorddelen, "
+                             "maximaal {max}). Kies minder bronnen per vraag, of een grotere contextgrootte "
+                             "bij deze server in Instellingen.", server_name=server["name"], n=m.group(1), max=m.group(2)))
         raise AIError(tr("{server_name}: fout {e_code}: {detail}", server_name=server['name'], e_code=e.code, detail=detail))
 
 
@@ -729,6 +734,37 @@ def keep_alive_value(server):
         return None
     v = str(server.get("keep_alive", ""))
     return {"": None, "0": 0, "-1": -1}.get(v, v) if v in KEEP_CHOICES else None
+
+
+CTX_CHOICES = ("", "4096", "8192", "16384", "32768")
+CTX_AUTO_MAX = 32768
+ANSWER_RESERVE = 1024          # woorddelen die vrij blijven voor het antwoord
+THINK_RESERVE = 2048           # extra ruimte als het model nadenkt
+
+
+def est_tokens(messages):
+    """Ruwe schatting van het aantal woorddelen (tokens): gemiddeld 3,5 tekens per woorddeel."""
+    return int(sum(len(m["content"]) for m in messages) / 3.5) + 16 * len(messages)
+
+
+def ctx_budget(server, think):
+    """(contextgrootte die we Ollama vragen of None, maximum aantal woorddelen voor de vraag)."""
+    reserve = ANSWER_RESERVE + (0 if think is False else THINK_RESERVE)
+    if server.get("type") != "ollama":
+        return None, 100000 - reserve          # cloud/OpenAI: ruime context, niets instellen
+    fixed = str(server.get("num_ctx", ""))
+    if fixed in CTX_CHOICES[1:]:
+        return int(fixed), int(fixed) - reserve
+    return "auto", CTX_AUTO_MAX - reserve
+
+
+def auto_num_ctx(tokens, think):
+    """Kleinste vaste stap die past, zodat Ollama het model niet bij elke vraag opnieuw laadt."""
+    need = tokens + ANSWER_RESERVE + (0 if think is False else THINK_RESERVE)
+    for size in (8192, 16384, CTX_AUTO_MAX):
+        if need <= size:
+            return size
+    return CTX_AUTO_MAX
 
 
 def think_value(server, default=None):
@@ -859,6 +895,11 @@ def provider_chat(server, messages, think=None):
     if isinstance(think, bool) and model.startswith("gpt-oss"):
         think = "medium" if think else "low"
     payload = {"model": model, "messages": messages, "stream": True}
+    num_ctx, _ = ctx_budget(server, think)
+    if num_ctx == "auto":
+        num_ctx = auto_num_ctx(est_tokens(messages), think)
+    if num_ctx:
+        payload["options"] = {"num_ctx": num_ctx}
     if think is not None:
         payload["think"] = think
     if keep_alive_value(server) is not None:
@@ -1277,12 +1318,36 @@ def retrieve(cfg, col, query, system=None, source=None):
     return list(zip(res["documents"][0], res["metadatas"][0]))
 
 
+def build_messages(cfg, question, hits, history, system_label, budget):
+    """Berichten voor het model. Past het niet, dan eerst de minst passende bronnen weg (tot 3; de beste
+    staan vooraan), dan oudere gespreksberichten, dan meer bronnen, en als laatste redmiddel inkorten."""
+    sys_msg = {"role": "system", "content": system_prompt(cfg, system_label)}
+    hist = [{"role": m["role"], "content": m["content"]} for m in list(history)[-HISTORY_MESSAGES:]]
+    docs = [d for d, _ in hits]
+
+    def make():
+        context = "\n\n".join(f"[{i}] {d}" for i, d in enumerate(docs, 1))
+        q = tr("Bronnen:\n\n{context}\n\nVraag: {question}", context=context, question=question)
+        return [sys_msg] + hist + [{"role": "user", "content": q}]
+
+    msgs = make()
+    while est_tokens(msgs) > budget and len(docs) > 3:     # eerst de minst passende bronnen
+        docs = docs[:-1]
+        msgs = make()
+    while est_tokens(msgs) > budget and hist:              # dan de oudste gespreksberichten
+        hist = hist[2:] if len(hist) > 1 else []
+        msgs = make()
+    while est_tokens(msgs) > budget and len(docs) > 1:
+        docs = docs[:-1]
+        msgs = make()
+    if est_tokens(msgs) > budget and docs:
+        room = max(500, (budget - est_tokens(msgs[:-1])) * 3 - len(question) - 200)
+        docs = [docs[0][:room]]
+        msgs = make()
+    return msgs
+
+
 def start_answer(cfg, question, hits, history=(), system_label=None, indexing=False):
-    context = "\n\n".join(f"[{i}] {d}" for i, (d, _) in enumerate(hits, 1))
-    sys_prompt = system_prompt(cfg, system_label)
-    messages = [{"role": "system", "content": sys_prompt}]
-    messages += [{"role": m["role"], "content": m["content"]} for m in list(history)[-HISTORY_MESSAGES:]]
-    messages.append({"role": "user", "content": tr("Bronnen:\n\n{context}\n\nVraag: {question}", context=context, question=question)})
     think = cfg["chat"].get("think")
     servers, kind = chat_servers(cfg), "chat"
     if indexing and cfg["general"].get("avoid_busy_gpu"):
@@ -1291,7 +1356,11 @@ def start_answer(cfg, question, hits, history=(), system_label=None, indexing=Fa
         others = [s for s in servers if s["url"] not in busy]
         if others:
             servers, kind = others + [s for s in servers if s["url"] in busy], "chat-indexing"
-    gen, server = ROUTER.call(kind, servers, lambda s: provider_chat(s, messages, think))
+    def ask_server(s):
+        _, budget = ctx_budget(s, think_value(s, think))
+        return provider_chat(s, build_messages(cfg, question, hits, history, system_label, budget), think)
+
+    gen, server = ROUTER.call(kind, servers, ask_server)
     return server, gen
 
 
@@ -1739,12 +1808,17 @@ class ChatStore:
     @staticmethod
     def _merge(chats):
         newest = max(chats, key=lambda c: c.get("updated", 0))
-        msgs = {}
+        msgs, deleted = {}, set()
         for c in chats:
+            deleted.update(c.get("deleted", []))
             for m in c.get("messages", []):
                 msgs.setdefault(m["id"], m)
         merged = dict(newest)
-        merged["messages"] = sorted(msgs.values(), key=lambda m: (m.get("created", 0), m["id"]))
+        # berichten die op een andere computer zijn vervangen (vraag aangepast), niet terughalen
+        merged["messages"] = sorted((m for i, m in msgs.items() if i not in deleted),
+                                    key=lambda m: (m.get("created", 0), m["id"]))
+        if deleted:
+            merged["deleted"] = sorted(deleted)
         merged["updated"] = max(c.get("updated", 0) for c in chats)
         # vastpinnen: de laatste wijziging daarvan wint, los van nieuwe berichten
         pin = max(chats, key=lambda c: c.get("pin_changed", 0))
@@ -1854,9 +1928,28 @@ class ChatStore:
                 msg["model"] = model
             if fields.get("thinking"):
                 msg["thinking"] = fields["thinking"]
+            if fields.get("error"):
+                msg["error"] = True
             chat["messages"].append(msg)
             chat["updated"] = now
             self._write(chat)
+            return msg["id"]
+
+    def truncate(self, chat_id, from_id):
+        """Haalt een bericht en alles erna weg (vraag aanpassen of opnieuw laten beantwoorden).
+        Geeft False als het bericht niet bestaat."""
+        with self.lock:
+            chat = self._load(chat_id)
+            ids = [m["id"] for m in chat["messages"]] if chat else []
+            if from_id not in ids:
+                return False
+            cut = ids.index(from_id)
+            gone = ids[cut:]
+            chat["messages"] = chat["messages"][:cut]
+            chat["deleted"] = sorted(set(chat.get("deleted", [])) | set(gone))[-500:]
+            chat["updated"] = time.time()
+            self._write(chat)
+            return True
 
     def export_all(self):
         with self.lock:
@@ -2117,7 +2210,7 @@ def public_settings(ctx):
     servers = []
     for s in cfg["servers"]:
         servers.append({k: s.get(k, "") for k in ("name", "type", "url", "chat_model", "auth", "username", "think",
-                                                  "keep_alive")}
+                                                  "keep_alive", "num_ctx")}
                        | {"has_key": bool(s.get("api_key")), "has_password": bool(s.get("password"))})
     return {
         "version": VERSION,
@@ -2125,6 +2218,7 @@ def public_settings(ctx):
         "setup_done": bool(cfg["general"].get("setup_done")),
         "avoid_busy_gpu": bool(cfg["general"].get("avoid_busy_gpu")),
         "answer_style": answer_style(cfg),
+        "top_k": cfg["index"].get("top_k", 6),
         "answer_styles": {k: tr(v) for k, v in ANSWER_STYLES.items()},
         "language": cfg["general"].get("language", "") if cfg["general"].get("language") in LANGUAGES else "",
         "languages": LANGUAGES,
@@ -2161,6 +2255,8 @@ def clean_server(new, old_by_name):
         out["think"] = new["think"]
     if str(new.get("keep_alive", "")) in KEEP_CHOICES[1:] and kind == "ollama":
         out["keep_alive"] = str(new["keep_alive"])
+    if str(new.get("num_ctx", "")) in CTX_CHOICES[1:] and kind == "ollama":
+        out["num_ctx"] = str(new["num_ctx"])
     if auth == "token":
         out["api_key"] = str(new.get("api_key") or "").strip() or old.get("api_key", "")
     if auth == "basic":
@@ -2201,6 +2297,11 @@ def apply_settings(ctx, body):
         raw.setdefault("general", {})["setup_done"] = bool(body["setup_done"])
     if "avoid_busy_gpu" in body:
         raw.setdefault("general", {})["avoid_busy_gpu"] = bool(body["avoid_busy_gpu"])
+    if "top_k" in body:
+        k = int(body["top_k"])
+        if not 1 <= k <= 12:
+            raise ValueError(tr("Aantal bronnen per vraag moet tussen 1 en 12 liggen."))
+        raw.setdefault("index", {})["top_k"] = k
     if "language" in body:
         if body["language"] not in ("", *LANGUAGES):
             raise ValueError(tr("Onbekende taal."))
@@ -2529,7 +2630,17 @@ def make_handler(ctx):
             system = body.get("system", chat.get("system")) or None
             if system and system not in cfg["systems"]:
                 system = None
-            history = [{"role": m["role"], "content": strip_think(m["content"])} for m in chat["messages"]]
+            if body.get("replace_from"):
+                if not store.truncate(chat_id, body["replace_from"]):
+                    return self._send(409, {"error": tr("Dit bericht bestaat niet meer. Open de chat opnieuw.")})
+                chat = store.get(chat_id)
+            history = []
+            for m in chat["messages"]:
+                if m.get("error"):          # mislukt antwoord: die vraag en dat antwoord niet meesturen
+                    if history and history[-1]["role"] == "user":
+                        history.pop()
+                    continue
+                history.append({"role": m["role"], "content": strip_think(m["content"])})
 
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
@@ -2545,10 +2656,11 @@ def make_handler(ctx):
             extra = {"system": system}
             if not chat["messages"]:
                 extra["title"] = question[:60] + ("…" if len(question) > 60 else "")
-            store.add_message(chat_id, "user", question, **extra)
+            user_id = store.add_message(chat_id, "user", question, **extra)
 
-            answer, thinking, sources, model, client_gone = "", "", [], None, False
+            answer, thinking, sources, model, client_gone, failed = "", "", [], None, False, False
             try:
+                emit({"type": "user", "id": user_id})
                 if ctx.col.count() == 0:
                     snap = ctx.job.snapshot()
                     if snap["running"] and snap["kind"] == "rebuild":
@@ -2585,6 +2697,7 @@ def make_handler(ctx):
                 if not client_gone:
                     emit({"type": "done"})
             except AIError as e:
+                failed = not answer
                 answer = answer or tr("Fout: {e}", e=e)
                 try:
                     emit({"type": "error", "message": str(e)})
@@ -2593,6 +2706,7 @@ def make_handler(ctx):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             except Exception as e:   # noqa: BLE001 - nooit een vraag zonder melding laten hangen
+                failed = not answer
                 msg = tr("Onverwachte fout: {e___class_____name}: {e}", e___class_____name=e.__class__.__name__, e=e)
                 if "does not exist" in str(e):
                     msg = tr("De index wordt op dit moment opnieuw opgebouwd. Probeer het zo nog eens.")
@@ -2600,9 +2714,10 @@ def make_handler(ctx):
                     emit({"type": "error", "message": msg})
                 except OSError:
                     pass
+                answer = answer or tr("Fout: {e}", e=msg)
             if answer or thinking:
                 store.add_message(chat_id, "assistant", answer or tr("(alleen nagedacht, geen antwoord)"), sources, model,
-                                  thinking=thinking or None)
+                                  thinking=thinking or None, error=failed)
 
     return Handler
 

@@ -41,6 +41,9 @@ English manual: [MANUAL.md](MANUAL.md).
    Vastpinnen gaat mee met de synchronisatie van je chats en met export en import.
    Linksonder staat het versienummer.
 
+   Een vraag aanpassen: ga met de muis over je vraag en kies "Bewerken". Onder elk antwoord staat
+   "Opnieuw genereren". In beide gevallen verdwijnen de berichten na die vraag.
+
    In het venster kun je tekst selecteren en met de rechtermuisknop kopiëren (ook geschikt
    voor voorleessoftware zoals VoxFox). Inzoomen gaat met Ctrl+plus en Ctrl+min.
 
@@ -72,6 +75,11 @@ van je vraag.
 - Lengte van antwoorden: "Kort en bondig" (standaard), "Normaal" of "Uitgebreid met uitleg".
   Kort en bondig betekent: direct de oplossing, alleen de nodige stappen en commando's, geen
   inleiding of samenvatting. Dit geldt voor alle servers. Kleine modellen houden zich hier niet altijd aan.
+- Bronnen per vraag (stap 1): hoeveel stukken documentatie bij elke vraag meegaan (3 tot 8, standaard 6).
+  Minder is sneller, vooral op een computer zonder grafische kaart.
+- Contextgrootte (per Ollama-server): hoeveel tekst het model per vraag kan lezen. Automatisch kiest docrag
+  genoeg ruimte (8192 tot 32768). Met een vaste, kleinere waarde gebruikt het model minder werkgeheugen;
+  docrag kort de tekst dan in (eerst minder bronnen, dan oudere berichten uit het gesprek).
 - docrag gebruikt de eerste server die bereikbaar is. Valt die weg, dan schakelt docrag
   over naar de volgende. Onder elk antwoord staat welk model en welke server het gaf.
 - Bij een externe dienst gaan je vraag, de gevonden stukken documentatie en de laatste
