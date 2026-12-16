@@ -136,3 +136,10 @@ systems = ["debian", "ubuntu"]
 [man]
 enabled = true
 sections = ["1", "5", "8"]
+
+# Internet search (optional; easier via Settings > Sources). Off by default.
+# [websearch]
+# provider = "searxng"            # "searxng", "ollama" (Ollama web search, uses your Ollama Cloud key) or "" (off)
+# searxng_url = "http://searxng:8080"
+# mode = "manual"                 # "manual": only when 'Internet' is ticked; "auto": also when the manuals have little
+# results = 3                     # pages per question

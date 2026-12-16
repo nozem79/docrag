@@ -28,7 +28,7 @@ import urllib.robotparser
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-UA = "docrag/1.2 (offline documentatie-index; +https://alt-f4.nl)"
+UA = "docrag (offline Linux help desk; +https://github.com/nozem79/docrag)"
 MAX_BYTES = 6 * 1024 * 1024
 DELAY = 0.6                    # seconden tussen verzoeken naar dezelfde host
 MIN_TEXT = 200                 # minder tekst dan dit: pagina niet bewaren

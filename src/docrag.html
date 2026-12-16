@@ -125,6 +125,12 @@ a.ref { text-decoration: none; font-size: 12px; vertical-align: super; padding: 
 
 #form { border-top: 1px solid var(--line); background: var(--panel); padding: 12px 16px; }
 #form .wrap { display: flex; gap: 10px; align-items: flex-end; }
+#webtoggle { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); white-space: nowrap;
+             padding-bottom: 9px; cursor: pointer; }
+#webtoggle[hidden] { display: none; }
+.sources .web-tag { font-size: 11px; border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; margin-left: 4px;
+                    color: var(--muted); }
+.msg .webnote { font-size: 13px; color: var(--muted); margin: 4px 0; }
 #q { flex: 1; resize: none; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
      background: var(--bg); max-height: 200px; min-height: 44px; }
 #q:focus { outline: none; border-color: var(--accent); }
@@ -242,6 +248,7 @@ a.ref { text-decoration: none; font-size: 12px; vertical-align: super; padding: 
   <form id="form">
     <div class="wrap">
       <textarea id="q" rows="1" placeholder="Stel een vraag over Linux…" title="Enter = versturen, Shift+Enter = nieuwe regel"></textarea>
+      <label id="webtoggle" hidden title="Ook op internet zoeken bij deze vraag"><input type="checkbox" id="web"> Internet</label>
       <button class="primary" id="send" type="submit">Vraag</button>
     </div>
   </form>
@@ -340,8 +347,10 @@ function sourcesHtml(sources, model) {
   const m = `<div class="model">${model ? esc(model) + " · " : ""}<a class="copy-answer" href="#" role="button">Antwoord kopiëren</a>
     · <a class="regen" href="#" role="button">Opnieuw genereren</a></div>`;
   if (!sources || !sources.length) return m;
-  const items = sources.map(s =>
-    `<li><a data-key="${esc(s.key)}">${esc(s.key)}</a>${s.heading ? " — " + esc(s.heading) : ""}</li>`).join("");
+  const items = sources.map(s => s.web
+    ? `<li><a class="web" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">${esc(s.heading || s.url)}</a>
+        <span class="web-tag">internet</span><br><span class="where" style="font-size:12px;color:var(--muted)">${esc(s.url)}</span></li>`
+    : `<li><a data-key="${esc(s.key)}">${esc(s.key)}</a>${s.heading ? " — " + esc(s.heading) : ""}</li>`).join("");
   return `<details class="sources"><summary>Bronnen (${sources.length})</summary><ol>${items}</ol></details>${m}`;
 }
 
@@ -532,7 +541,8 @@ async function ask(question, opts = {}) {
   try {
     const r = await fetch(`/api/chats/${state.chatId}/messages`, {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, system, replace_from: opts.replaceFrom || undefined }),
+      body: JSON.stringify({ question, system, replace_from: opts.replaceFrom || undefined,
+                             web: !$("#webtoggle").hidden && $("#web").checked }),
       signal: state.abort.signal });
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
     const reader = r.body.getReader(), dec = new TextDecoder();
@@ -548,6 +558,10 @@ async function ask(question, opts = {}) {
         const ev = JSON.parse(line);
         if (ev.type === "user") {
           userEl._id = ev.id;
+        } else if (ev.type === "status") {
+          el.querySelector(".bubble").innerHTML = `<span class="status">${esc(ev.text)}</span>`;
+        } else if (ev.type === "note") {
+          el.querySelector(".bubble").insertAdjacentHTML("beforebegin", `<p class="webnote">${esc(ev.text)}</p>`);
         } else if (ev.type === "sources") {
           setMessage(el, "", ev.sources);
           el.querySelector(".bubble").innerHTML = '<span class="status">Antwoord schrijven…</span>';
@@ -602,6 +616,8 @@ function setBusy() {
   $("#send").textContent = state.busy ? "Stop" : "Vraag";
   $("#send").classList.toggle("primary", !state.busy);
 }
+
+$("#web").onchange = () => { try { localStorage.setItem("docrag-web", $("#web").checked ? "1" : "0"); } catch (e) {} };
 
 $("#form").onsubmit = e => {
   e.preventDefault();
@@ -725,10 +741,12 @@ $("#msgs").addEventListener("click", e => {
            ta.select(); document.execCommand("copy"); ta.remove(); done(); }
     return;
   }
+  if (t.matches(".sources a.web")) return;            // gewone link: opent in je browser
   if (t.matches(".sources a")) openDoc(t.dataset.key);
   else if (t.matches("a.ref")) {
     const msg = t.closest(".msg"), s = msg._sources && msg._sources[t.dataset.n - 1];
-    if (s) openDoc(s.key);
+    if (s && s.web) window.open(s.url, "_blank", "noopener");
+    else if (s) openDoc(s.key);
   } else if (t.matches(".copy")) {
     const code = t.parentElement.querySelector("code").textContent;
     const done = () => { t.textContent = "Gekopieerd"; setTimeout(() => t.textContent = "Kopieer", 1500); };
@@ -864,6 +882,8 @@ async function openSetup(step = 0) {
   W.emb = null; W.test = {};
   W.role = W.s.sync.role; W.shareDir = W.s.sync.share_dir; W.avoidGpu = W.s.avoid_busy_gpu;
   W.answerStyle = W.s.answer_style || "kort";
+  W.web = Object.assign({ provider: "", searxng_url: "", mode: "manual", results: 3, api_key: "" }, W.s.websearch || {});
+  W.webDirty = false;
   W.topK = String(W.s.top_k || 6);
   W.language = W.s.language || "";
   W.step = step;
@@ -1168,6 +1188,55 @@ function renderDocsKeep() {
 }
 
 // ---------- stap 4: bronnen ----------
+function webSection() {
+  const w = W.web;
+  const keyRow = w.provider !== "ollama" ? "" : w.cloud_server
+    ? `<label>API-sleutel</label><div class="note" style="margin:0">Gebruikt de sleutel van <strong>${esc(w.cloud_server)}</strong>
+        uit stap 1.</div>`
+    : `<label>API-sleutel</label><input type="password" id="web-key" autocomplete="off" value="${esc(w.api_key || "")}"
+        placeholder="${w.has_key ? "opgeslagen (leeg laten = houden)" : "sleutel van ollama.com/settings/keys"}">`;
+  return `<h3 style="margin:22px 0 8px;font-size:16px">Zoeken op internet (optioneel)</h3>
+    <p class="note" style="margin-top:0">Voor vragen die niet in de handleidingen staan, zoals foutmeldingen, nieuwe versies
+      of specifieke hardware. Alleen je vraag gaat naar de zoekdienst; docrag haalt de beste pagina's op en gebruikt ze
+      als extra bronnen, gemarkeerd met "internet".</p>
+    <div class="card"><div class="grid">
+      <label for="web-provider">Zoekdienst</label><select id="web-provider">
+        ${[["", "Uit"], ["searxng", "Eigen SearXNG"], ["ollama", "Zoekfunctie van Ollama (met Ollama Cloud-sleutel)"]]
+          .map(([v, l]) => `<option value="${v}" ${w.provider === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      ${w.provider === "searxng" ? `<label for="web-url">Adres van SearXNG</label>
+        <input id="web-url" value="${esc(w.searxng_url || "")}" placeholder="bijv. http://af4zoek:8080">` : ""}
+      ${keyRow}
+      ${w.provider ? `<label for="web-mode">Wanneer zoeken</label><select id="web-mode">
+        ${[["manual", "Alleen als ik 'Internet' aanvink bij de vraag"], ["auto", "Ook vanzelf als de documentatie weinig oplevert"]]
+          .map(([v, l]) => `<option value="${v}" ${w.mode === v ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <label for="web-results">Pagina's per vraag</label><select id="web-results">
+        ${[2, 3, 5].map(n => `<option value="${n}" ${+w.results === n ? "selected" : ""}>${n}</option>`).join("")}</select>
+      <label></label><div><button class="small" id="web-test">Zoekdienst testen</button>
+        <span id="web-test-res" style="font-size:13px;margin-left:8px"></span></div>` : ""}
+    </div></div>
+    ${w.provider === "searxng" ? `<p class="note">SearXNG moet resultaten als JSON mogen geven: zet in settings.yml
+      onder <code>search:</code> bij <code>formats:</code> ook <code>- json</code>, en herstart SearXNG.</p>` : ""}
+    ${w.provider === "ollama" ? `<p class="note">Je vraag en de gevonden pagina's gaan via ollama.com.</p>` : ""}`;
+}
+
+function bindWeb() {
+  const set = (k, v) => { W.web[k] = v; W.webDirty = true; };
+  $("#web-provider").onchange = e => { set("provider", e.target.value); renderStep(); };
+  if ($("#web-url")) $("#web-url").oninput = e => set("searxng_url", e.target.value.trim());
+  if ($("#web-key")) $("#web-key").oninput = e => set("api_key", e.target.value.trim());
+  if ($("#web-mode")) $("#web-mode").onchange = e => set("mode", e.target.value);
+  if ($("#web-results")) $("#web-results").onchange = e => set("results", +e.target.value);
+  if ($("#web-test")) $("#web-test").onclick = async () => {
+    const res = $("#web-test-res");
+    res.className = ""; res.textContent = "Testen…";
+    try {
+      const d = await api("/api/websearch-test", { method: "POST", body: W.web });
+      res.className = d.ok ? "ok" : "bad";
+      res.textContent = d.ok ? t("Werkt: {n} resultaten, bijvoorbeeld \"{title}\"", { n: d.titles.length, title: d.titles[0] }) : d.error;
+    } catch (err) { res.className = "bad"; res.textContent = err.message; }
+  };
+}
+
 function renderSources() {
   const rows = W.s.sources.map(x => `<div class="emb-row src-row">
       <label class="n"><input type="checkbox" data-src-toggle="${esc(x.name)}" ${x.enabled ? "checked" : ""}>
@@ -1184,7 +1253,7 @@ function renderSources() {
     ${reader ? "Deze computer haalt de index uit een gedeelde map. Bronnen toevoegen of verwijderen doe je op de computer die indexeert; de lijst komt vanzelf mee."
              : "Je kunt ook documentatie van een ander programma toevoegen."}</p>
     <div class="card">${rows || '<p class="note">Nog geen bronnen. Haal eerst de index op (stap 5).</p>'}</div>
-    ${reader ? '<div id="jobpanel"></div>' : `<h3 style="margin:18px 0 8px;font-size:16px">Bron toevoegen</h3>
+    ${reader ? webSection() + '<div id="jobpanel"></div>' : `<h3 style="margin:18px 0 8px;font-size:16px">Bron toevoegen</h3>
     <div class="field"><label>Link naar een programma, documentatiesite of git-repo. docrag zoekt zelf waar de documentatie staat.</label>
       <div style="display:flex;gap:8px"><input id="src-url" placeholder="bijv. https://syncthing.net" value="${esc(W.srcUrl || "")}">
       <button class="primary" id="src-find" style="white-space:nowrap">Zoeken</button></div></div>
@@ -1192,7 +1261,9 @@ function renderSources() {
       <div style="display:flex;gap:8px"><input id="src-path" placeholder="bijv. ~/notities">
       <button id="src-addlocal" style="white-space:nowrap">Map toevoegen</button></div></div>
     <div id="src-cands"></div>
+    ${webSection()}
     <div id="jobpanel"></div>`}`;
+  bindWeb();
   if (reader) { renderJob(W.lastJob); return; }
   $("#src-url").oninput = e => { W.srcUrl = e.target.value; };
   $("#src-url").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("#src-find").click(); } };
@@ -1342,7 +1413,10 @@ async function saveStep() {
     if (body.share_dir && body.share_dir.replace(/\/+$/, "") === body.chats_dir.replace(/\/+$/, "")) {
       setMsg("Gebruik voor de index een andere map dan voor de chats."); return false; }
   } else if (W.step === 3) {
-    return true;   // bronnen worden direct opgeslagen
+    // bronnen worden direct opgeslagen; zoeken op internet bij "Volgende"
+    if (!W.webDirty) return true;
+    if (W.web.provider === "searxng" && !W.web.searxng_url) { setMsg("Vul het adres van je SearXNG in."); return false; }
+    body = { websearch: W.web };
   } else {
     body = { setup_done: true };
   }
@@ -1358,6 +1432,9 @@ async function saveStep() {
     }
     // Na opslaan: namen bijwerken, ingevulde sleutels niet opnieuw tonen
     W.servers = W.s.servers.map((x, i) => ({ ...x, orig_name: x.name, api_key: "", password: "" }));
+    W.web = Object.assign({ api_key: "" }, W.s.websearch || {});
+    W.webDirty = false;
+    reloadConfig().catch(() => {});      // schakelaar "Internet" bij de vraag tonen of verbergen
     if (W.step === 0) {
       // embedding-selectie volgt hernoemde of verwijderde servers
       W.embSel = W.s.embedding.servers.filter(n => W.s.servers.some(s => s.name === n));
@@ -1388,6 +1465,13 @@ async function reloadConfig() {
     sel.insertAdjacentHTML("beforeend", `<option value="${esc(s.id)}">${esc(s.label)}</option>`);
   }
   if (cur in state.systems) sel.value = cur;
+  // schakelaar "Internet" alleen als er een zoekdienst is ingesteld
+  const ws = cfg.websearch || {};
+  $("#webtoggle").hidden = !ws.provider;
+  $("#webtoggle").title = ws.mode === "auto"
+    ? "Aangevinkt: altijd ook op internet zoeken. Uit: alleen als de documentatie weinig oplevert."
+    : "Ook op internet zoeken bij deze vraag";
+  try { $("#web").checked = localStorage.getItem("docrag-web") === "1"; } catch (e) {}
   if (!state.chatId) showEmpty();
   return cfg;
 }

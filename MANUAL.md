@@ -91,6 +91,27 @@ language of your question.
 API keys and passwords are stored in ~/.config/docrag/sources.toml. Only you can read that
 file (permissions 600). Settings can only be changed from the computer itself, not over the network.
 
+## Internet search (optional)
+
+For questions the manuals do not cover, such as error messages, new versions or specific hardware.
+Off by default; docrag then works completely offline.
+
+Set it up in Settings, Sources step, "Internet search" at the bottom. Choose a search service:
+- Your own SearXNG: enter its address, for example http://searxng:8080. SearXNG must be allowed to
+  return JSON: in settings.yml under `search:`, add `- json` to `formats:` and restart SearXNG.
+- Ollama web search: uses the key of your Ollama Cloud server from step 1, or a key of its own.
+  Your question and the pages found then go through ollama.com.
+
+"Test search service" shows right away whether it works.
+
+Usage: tick "Internet" next to the Ask button. If you choose "Also automatically when the documentation
+has little to offer", docrag searches the internet by itself when the manuals have nothing that fits.
+Only your question goes to the search service. docrag fetches the best pages (3 by default) and uses
+them as extra sources, marked "internet"; a click opens the page in your browser. The model is told to
+prefer the manuals, because websites are less reliable.
+
+In the terminal: `docrag ask --web "your question"`.
+
 ## Video memory
 
 docrag uses two models: the embedding model (bge-m3) and the chat model. By default Ollama keeps
@@ -179,6 +200,7 @@ Another time: `systemctl --user edit docrag-update.timer` and under [Timer] put
     docrag publish                  share the index via the shared folder
     docrag sync                     fetch the index (from the shared folder, or via ssh)
     docrag ask --system nixos "how do I write an overlay?"
+    docrag ask --web "..."          also search the internet
     docrag ask                      interactive, with follow-up questions
     docrag export-chats [--markdown] [-o file]
     docrag import-chats file.json

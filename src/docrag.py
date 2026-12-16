@@ -51,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 
-VERSION = "1.7.3"
+VERSION = "1.8.0"
 EXTS = {".md", ".markdown", ".html", ".htm", ".txt", ".rst", ".adoc"}
 BATCH = 32
 COLLECTION = "docs"
@@ -1342,7 +1342,146 @@ def retrieve(cfg, col, query, system=None, source=None):
         if names:
             kw["where"] = {"source": {"$in": names}}
     res = col.query(**kw)
-    return list(zip(res["documents"][0], res["metadatas"][0]))
+    dists = (res.get("distances") or [[None] * len(res["documents"][0])])[0]
+    return [(d, dict(m, _dist=dist)) for d, m, dist in zip(res["documents"][0], res["metadatas"][0], dists)]
+
+
+# =====================================================================
+# Zoeken op internet (optioneel): eigen SearXNG of de zoekfunctie van Ollama
+# =====================================================================
+
+WEB_PROVIDERS = ("", "searxng", "ollama")
+WEB_MODES = ("manual", "auto")
+WEB_WEAK = 0.55          # cosine-afstand van de beste bron; groter = weinig passends in de eigen documentatie
+WEB_PAGE_CHARS = 3000    # tekst per webpagina, net als een stuk documentatie
+
+
+def web_settings(cfg):
+    w = cfg.get("websearch") or {}
+    return {"provider": w.get("provider", "") if w.get("provider") in WEB_PROVIDERS else "",
+            "searxng_url": str(w.get("searxng_url", "")).rstrip("/"),
+            "api_key": w.get("api_key", ""),
+            "mode": w.get("mode") if w.get("mode") in WEB_MODES else "manual",
+            "results": max(1, min(int(w.get("results", 3) or 3), 6))}
+
+
+def ollama_search_server(cfg, w=None):
+    """Server waarmee de zoekfunctie van Ollama wordt aangeroepen: eigen sleutel, of die van Ollama Cloud."""
+    w = w or web_settings(cfg)
+    if w.get("api_key"):
+        return {"name": "Ollama web search", "type": "ollama-cloud", "url": "https://ollama.com",
+                "auth": "token", "api_key": w["api_key"]}
+    for s in cfg["servers"]:
+        if s["type"] == "ollama-cloud" and s.get("api_key"):
+            return s
+    raise AIError(tr("Zoeken via Ollama: geen API-sleutel. Vul er een in bij 'Zoeken op internet', "
+                     "of voeg Ollama Cloud met een sleutel toe in stap 1."))
+
+
+def web_search(cfg, query, w=None):
+    """Zoekresultaten als lijst van {title, url, content}."""
+    import docrag_web
+    w = w or web_settings(cfg)
+    n = w["results"]
+    if w["provider"] == "searxng":
+        if not re.match(r"^https?://", w["searxng_url"]):
+            raise AIError(tr("Vul het adres van je SearXNG in, bijvoorbeeld http://af4zoek:8080"))
+        url = w["searxng_url"] + "/search?" + urllib.parse.urlencode({"q": query, "format": "json"})
+        req = urllib.request.Request(url, headers={"User-Agent": docrag_web.UA, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                data = json.load(r)
+        except urllib.error.HTTPError as e:
+            if e.code == 403:
+                raise AIError(tr("SearXNG weigert JSON (403). Zet in settings.yml onder 'search:' bij 'formats:' "
+                                 "ook '- json' en herstart SearXNG.")) from None
+            raise AIError(tr("SearXNG: fout {code}.", code=e.code)) from None
+        except (urllib.error.URLError, OSError, ValueError) as e:
+            raise AIError(tr("SearXNG niet bereikbaar ({e}).", e=getattr(e, "reason", e))) from None
+        items = data.get("results", [])
+    elif w["provider"] == "ollama":
+        server = ollama_search_server(cfg, w)
+        data = json.load(_http(server, "POST", "/api/web_search", {"query": query, "max_results": n}, timeout=30))
+        items = data.get("results", [])
+    else:
+        return []
+    out, seen = [], set()
+    for it in items:
+        u = str(it.get("url", ""))
+        if not re.match(r"^https?://", u) or u in seen:
+            continue
+        seen.add(u)
+        out.append({"title": str(it.get("title") or u)[:200], "url": u, "content": str(it.get("content") or "")})
+        if len(out) >= n:
+            break
+    return out
+
+
+def fetch_web_page(cfg, item, w):
+    """Hoofdtekst van een gevonden pagina. Lukt dat niet, dan het stukje tekst van de zoekdienst."""
+    import docrag_web
+    text = ""
+    try:
+        if w["provider"] == "ollama":
+            data = json.load(_http(ollama_search_server(cfg, w), "POST", "/api/web_fetch",
+                                   {"url": item["url"]}, timeout=30))
+            text = str(data.get("content") or "")
+        else:
+            req = urllib.request.Request(item["url"], headers={"User-Agent": docrag_web.UA,
+                                                               "Accept": "text/html,text/plain;q=0.9"})
+            with urllib.request.urlopen(req, timeout=12) as r:
+                ctype = r.headers.get("Content-Type", "")
+                raw = r.read(3_000_000)
+            charset = re.search(r"charset=([\w-]+)", ctype)
+            page = raw.decode(charset.group(1) if charset else "utf-8", errors="replace")
+            if "html" in ctype:
+                text = docrag_web.main_text(page, item["url"])[1]      # (titel, tekst)
+            elif ctype.startswith("text/"):
+                text = page
+    except (AIError, urllib.error.URLError, OSError, ValueError, LookupError):
+        text = ""
+    text = re.sub(r"\n{3,}", "\n\n", text or "").strip()
+    return (text or item["content"])[:WEB_PAGE_CHARS]
+
+
+def web_hits(cfg, query, w=None):
+    """Zoekt op internet en geeft bronnen in dezelfde vorm als retrieve()."""
+    w = w or web_settings(cfg)
+    results = web_search(cfg, query, w)
+    if not results:
+        return []
+    with ThreadPoolExecutor(len(results)) as ex:
+        texts = list(ex.map(lambda r: fetch_web_page(cfg, r, w), results))
+    hits = []
+    for r, text in zip(results, texts):
+        doc = tr("Bron: {url} (internet)\nOnderwerp: {title}\n", url=r["url"], title=r["title"]) + text
+        hits.append((doc, {"web": True, "url": r["url"], "key": r["url"], "heading": r["title"], "source": "internet"}))
+    return hits
+
+
+def web_query(question, history):
+    """Zoekopdracht: de vraag; een korte vervolgvraag samen met de vorige vraag."""
+    prev = [m["content"] for m in history if m["role"] == "user"][-1:]
+    q = question if len(question) >= 40 or not prev else prev[0] + " " + question
+    return re.sub(r"\s+", " ", q)[:300]
+
+
+def needs_web(cfg, hits, asked):
+    """asked: True (aangevinkt), False of None. Automatisch: als de eigen documentatie weinig oplevert."""
+    w = web_settings(cfg)
+    if not w["provider"]:
+        return False
+    if asked:
+        return True
+    if w["mode"] != "auto":
+        return False
+    best = hits[0][1].get("_dist") if hits else None
+    return not hits or (best is not None and best > WEB_WEAK)
+
+
+def merge_hits(local, web):
+    """Internetbronnen na de 3 beste eigen bronnen, zodat ze bij inkorten niet als eerste verdwijnen."""
+    return local[:3] + web + local[3:]
 
 
 def build_messages(cfg, question, hits, history, system_label, budget):
@@ -1351,10 +1490,12 @@ def build_messages(cfg, question, hits, history, system_label, budget):
     sys_msg = {"role": "system", "content": system_prompt(cfg, system_label)}
     hist = [{"role": m["role"], "content": m["content"]} for m in list(history)[-HISTORY_MESSAGES:]]
     docs = [d for d, _ in hits]
+    web_note = tr("Bronnen met (internet) komen van websites en zijn minder betrouwbaar dan de handleidingen; "
+                  "geef bij twijfel de handleidingen voorrang.\n\n") if any(m.get("web") for _, m in hits) else ""
 
     def make():
         context = "\n\n".join(f"[{i}] {d}" for i, d in enumerate(docs, 1))
-        q = tr("Bronnen:\n\n{context}\n\nVraag: {question}", context=context, question=question)
+        q = web_note + tr("Bronnen:\n\n{context}\n\nVraag: {question}", context=context, question=question)
         return [sys_msg] + hist + [{"role": "user", "content": q}]
 
     msgs = make()
@@ -1392,8 +1533,13 @@ def start_answer(cfg, question, hits, history=(), system_label=None, indexing=Fa
 
 
 def source_info(hits):
-    return [{"n": i, "key": m.get("key", ""), "heading": m.get("heading", ""), "source": m["source"]}
-            for i, (_, m) in enumerate(hits, 1)]
+    out = []
+    for i, (_, m) in enumerate(hits, 1):
+        item = {"n": i, "key": m.get("key", ""), "heading": m.get("heading", ""), "source": m["source"]}
+        if m.get("web"):
+            item.update(web=True, url=m["url"])
+        out.append(item)
+    return out
 
 
 def strip_think(text):
@@ -1407,9 +1553,11 @@ def model_label(server):
     return tr("{server_chat_model} op {server_name}", server_chat_model=server['chat_model'], server_name=server['name'])
 
 
-def cmd_ask(cfg, question, system, source, show_context):
+def cmd_ask(cfg, question, system, source, show_context, web=False):
     col = get_collection(cfg)
-    if col.count() == 0:
+    if web and not web_settings(cfg)["provider"]:
+        sys.exit(tr("Zoeken op internet staat uit. Kies een zoekdienst in de instellingen (stap Bronnen)."))
+    if col.count() == 0 and not web:
         sys.exit(tr("De index is leeg. Draai eerst: docrag update (of pull-index)"))
     if system and system not in cfg["systems"]:
         sys.exit(tr("Onbekend systeem '{system}'. Kies uit: {join_cfg_systems}", system=system, join_cfg_systems=', '.join(cfg['systems'])))
@@ -1418,7 +1566,13 @@ def cmd_ask(cfg, question, system, source, show_context):
 
     def one(q):
         prev = [m["content"] for m in history if m["role"] == "user"][-1:]
-        hits = retrieve(cfg, col, "\n".join(prev + [q]), system, source)
+        hits = retrieve(cfg, col, "\n".join(prev + [q]), system, source) if col.count() else []
+        if needs_web(cfg, hits, web) and not source:
+            print(tr("Zoeken op internet…"), flush=True)
+            try:
+                hits = merge_hits(hits, web_hits(cfg, (web_query(q, history) + " " + (label or "")).strip()))
+            except AIError as e:
+                print(tr("Zoeken op internet mislukt: {e}", e=e))
         if not hits:
             print(tr("Niets gevonden in de index."))
             return
@@ -1441,7 +1595,8 @@ def cmd_ask(cfg, question, system, source, show_context):
         print(tr("\n\n({model_label_server})\nBronnen:", model_label_server=model_label(server)))
         for s in source_info(hits):
             head = f"  ({s['heading']})" if s["heading"] else ""
-            print(f"  [{s['n']}] {resolve_key(cfg, s['key']) or s['key']}{head}")
+            where = s["url"] + tr(" (internet)") if s.get("web") else (resolve_key(cfg, s["key"]) or s["key"])
+            print(f"  [{s['n']}] {where}{head}")
         history.extend([{"role": "user", "content": q}, {"role": "assistant", "content": strip_think(answer)}])
 
     if question:
@@ -2085,11 +2240,12 @@ def chats_markdown_zip(export, systems):
                 lines += [tr("Systeem: {systems_get_c_system}", systems_get_c_system=systems.get(c['system'], c['system'])), ""]
             for m in c.get("messages", []):
                 when = datetime.fromtimestamp(m.get("created", 0)).strftime("%Y-%m-%d %H:%M")
-                who = "Vraag" if m["role"] == "user" else "Antwoord"
+                who = tr("Gestelde vraag") if m["role"] == "user" else tr("Antwoord")
                 lines += [f"## {who} ({when})", "", strip_think(m["content"]), ""]
                 if m.get("sources"):
                     lines += [tr("Bronnen:"), ""]
-                    lines += [f"{s.get('n', i)}. {s.get('key', '')}" for i, s in enumerate(m["sources"], 1)]
+                    lines += [f"{s.get('n', i)}. " + (f"[{s.get('heading') or s['url']}]({s['url']})" if s.get("web")
+                                                       else s.get("key", "")) for i, s in enumerate(m["sources"], 1)]
                     lines.append("")
                 if m.get("model"):
                     lines += [f"_{m['model']}_", ""]
@@ -2245,6 +2401,7 @@ def public_settings(ctx):
         "setup_done": bool(cfg["general"].get("setup_done")),
         "avoid_busy_gpu": bool(cfg["general"].get("avoid_busy_gpu")),
         "answer_style": answer_style(cfg),
+        "websearch": public_websearch(cfg),
         "top_k": cfg["index"].get("top_k", 6),
         "answer_styles": {k: tr(v) for k, v in ANSWER_STYLES.items()},
         "language": cfg["general"].get("language", "") if cfg["general"].get("language") in LANGUAGES else "",
@@ -2324,6 +2481,8 @@ def apply_settings(ctx, body):
         raw.setdefault("general", {})["setup_done"] = bool(body["setup_done"])
     if "avoid_busy_gpu" in body:
         raw.setdefault("general", {})["avoid_busy_gpu"] = bool(body["avoid_busy_gpu"])
+    if "websearch" in body:
+        raw["websearch"] = clean_websearch(body["websearch"], raw.get("websearch") or {})
     if "top_k" in body:
         k = int(body["top_k"])
         if not 1 <= k <= 12:
@@ -2338,6 +2497,32 @@ def apply_settings(ctx, body):
             raise ValueError(tr("Onbekende lengte van antwoorden."))
         raw.setdefault("general", {})["answer_style"] = body["answer_style"]
     ctx.reload(raw)
+
+
+def public_websearch(cfg):
+    w = web_settings(cfg)
+    cloud = next((s["name"] for s in cfg["servers"] if s["type"] == "ollama-cloud" and s.get("api_key")), "")
+    return {"provider": w["provider"], "searxng_url": w["searxng_url"], "mode": w["mode"],
+            "results": w["results"], "has_key": bool(w["api_key"]), "cloud_server": cloud}
+
+
+def clean_websearch(new, old):
+    """Instellingen voor zoeken op internet uit het instellingenscherm. Lege sleutel = oude houden."""
+    if not isinstance(new, dict):
+        raise ValueError(tr("Ongeldige instellingen voor zoeken op internet."))
+    provider = new.get("provider", "")
+    if provider not in WEB_PROVIDERS:
+        raise ValueError(tr("Onbekende zoekdienst."))
+    url = str(new.get("searxng_url", "")).strip().rstrip("/")
+    if url and not re.match(r"^https?://", url):
+        url = "http://" + url
+    out = {"provider": provider, "searxng_url": url,
+           "mode": new.get("mode") if new.get("mode") in WEB_MODES else "manual",
+           "results": max(1, min(int(new.get("results", 3) or 3), 6))}
+    key = str(new.get("api_key") or "").strip() or old.get("api_key", "")
+    if key and not new.get("clear_key"):
+        out["api_key"] = key
+    return out
 
 
 def server_from_body(ctx, body):
@@ -2400,6 +2585,7 @@ def make_handler(ctx):
                     server = None
                 return self._send(200, {
                     "app": "docrag", "version": VERSION, "lang": get_lang(),
+                    "websearch": {k: v for k, v in public_websearch(ctx.cfg).items() if k in ("provider", "mode")},
                     "systems": [{"id": k, "label": v} for k, v in cfg["systems"].items()],
                     "server": server, "setup_done": bool(cfg["general"].get("setup_done")),
                     "index_count": ctx.col.count()})
@@ -2456,9 +2642,20 @@ def make_handler(ctx):
             # Instellingen en taken: alleen lokaal
             if parts[:1] == ["api"] and parts[1:2] and parts[1] in ("settings", "test-server", "check-embedding",
                                                                    "job", "job-stop", "sources", "memory",
-                                                                   "shutdown"):
+                                                                   "shutdown", "websearch-test"):
                 if not self._local_only():
                     return
+            if parts == ["api", "websearch-test"]:
+                try:
+                    test = dict(ctx.cfg)
+                    test["websearch"] = clean_websearch(body or {}, ctx.cfg.get("websearch") or {})
+                    if not test["websearch"]["provider"]:
+                        return self._send(200, {"ok": False, "error": tr("Kies eerst een zoekdienst.")})
+                    found = web_search(test, "nixos-rebuild switch")
+                    return self._send(200, {"ok": bool(found), "titles": [r["title"] for r in found],
+                                            "error": "" if found else tr("Geen resultaten.")})
+                except (AIError, ValueError) as e:
+                    return self._send(200, {"ok": False, "error": str(e)})
             if parts == ["api", "shutdown"]:
                 # Een nieuwere 'docrag app' vraagt een oude server om te stoppen (na een update).
                 if ctx.job.snapshot()["running"]:
@@ -2697,14 +2894,24 @@ def make_handler(ctx):
             answer, thinking, sources, model, client_gone, failed = "", "", [], None, False, False
             try:
                 emit({"type": "user", "id": user_id})
-                if ctx.col.count() == 0:
+                asked_web = bool(body.get("web")) and bool(web_settings(cfg)["provider"])
+                hits = []
+                if ctx.col.count() == 0 and not asked_web:
                     snap = ctx.job.snapshot()
                     if snap["running"] and snap["kind"] == "rebuild":
                         raise AIError(tr("De index wordt opnieuw opgebouwd en is nog leeg. Probeer het over een paar minuten opnieuw."))
                     raise AIError(tr("De index is nog leeg. Open Instellingen en kies 'Documentatie ophalen en indexeren'."))
-                prev = [m["content"] for m in history if m["role"] == "user"][-1:]
-                with ctx.query_lock:
-                    hits = retrieve(cfg, ctx.col, "\n".join(prev + [question]), system)
+                if ctx.col.count():
+                    prev = [m["content"] for m in history if m["role"] == "user"][-1:]
+                    with ctx.query_lock:
+                        hits = retrieve(cfg, ctx.col, "\n".join(prev + [question]), system)
+                if needs_web(cfg, hits, asked_web):
+                    emit({"type": "status", "text": tr("Zoeken op internet…")})
+                    try:
+                        label_q = cfg["systems"].get(system) if system else ""
+                        hits = merge_hits(hits, web_hits(cfg, (web_query(question, history) + " " + label_q).strip()))
+                    except AIError as e:      # internet lukt niet: verder met de eigen documentatie
+                        emit({"type": "note", "text": tr("Zoeken op internet mislukt: {e}", e=e)})
                 sources = source_info(hits)
                 emit({"type": "sources", "sources": sources})
                 if not hits:
@@ -3009,6 +3216,7 @@ def main():
     ask.add_argument("--system", help="debian, ubuntu, fedora, nixos")
     ask.add_argument("-s", "--source", help=tr("alleen zoeken in één bron, bv. nixpkgs of man"))
     ask.add_argument("--context", action="store_true", help=tr("toon de gevonden stukken"))
+    ask.add_argument("--web", action="store_true", help=tr("ook op internet zoeken (zoekdienst instellen in de app)"))
     sv = sub.add_parser("serve")
     sv.add_argument("--host", default="127.0.0.1", help=tr("0.0.0.0 voor bereik in je netwerk"))
     sv.add_argument("--port", type=int, default=8484)
@@ -3081,7 +3289,7 @@ def main():
         elif a.cmd == "pull-index":
             cmd_pull_index(cfg, a.host, a.force)
         elif a.cmd == "ask":
-            cmd_ask(cfg, " ".join(a.question), a.system, a.source, a.context)
+            cmd_ask(cfg, " ".join(a.question), a.system, a.source, a.context, a.web)
         elif a.cmd == "serve":
             cmd_serve(cfg, a.host, a.port)
         elif a.cmd == "export-chats":

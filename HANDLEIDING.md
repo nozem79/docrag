@@ -92,6 +92,27 @@ API-sleutels en wachtwoorden staan in ~/.config/docrag/sources.toml. Dat bestand
 alleen leesbaar voor jou (rechten 600). Instellingen kun je alleen wijzigen vanaf de
 computer zelf, niet via het netwerk.
 
+## Zoeken op internet (optioneel)
+
+Voor vragen die niet in de handleidingen staan, zoals foutmeldingen, nieuwe versies of specifieke
+hardware. Standaard staat dit uit; docrag werkt dan volledig offline.
+
+Instellen: Instellingen, stap Bronnen, onderaan "Zoeken op internet". Kies een zoekdienst:
+- Eigen SearXNG: vul het adres in, bijvoorbeeld http://af4zoek:8080. SearXNG moet resultaten als JSON
+  mogen geven: zet in settings.yml onder `search:` bij `formats:` ook `- json`, en herstart SearXNG.
+- Zoekfunctie van Ollama: gebruikt de sleutel van je Ollama Cloud-server uit stap 1, of een eigen sleutel.
+  Je vraag en de gevonden pagina's gaan dan via ollama.com.
+
+Met "Zoekdienst testen" zie je meteen of het werkt.
+
+Gebruik: vink "Internet" aan naast de knop Vraag. Kies je bij "Wanneer zoeken" voor "Ook vanzelf als de
+documentatie weinig oplevert", dan zoekt docrag zelf op internet als de handleidingen niets passends
+hebben. Alleen je vraag gaat naar de zoekdienst. docrag haalt de beste pagina's op (standaard 3) en
+gebruikt ze als extra bronnen, gemarkeerd met "internet"; een klik opent de pagina in je browser. Het
+model krijgt de opdracht de handleidingen voorrang te geven, omdat websites minder betrouwbaar zijn.
+
+In de terminal: `docrag ask --web "je vraag"`.
+
 ## Videogeheugen
 
 docrag gebruikt twee modellen: het zoekmodel (bge-m3) en het chatmodel. Ollama houdt een model
@@ -181,6 +202,7 @@ Andere tijd: `systemctl --user edit docrag-update.timer` en zet onder [Timer]
     docrag publish                  index delen via de gedeelde map
     docrag sync                     index ophalen (uit gedeelde map, of via ssh)
     docrag ask --system nixos "hoe maak ik een overlay?"
+    docrag ask --web "..."          ook op internet zoeken
     docrag ask                      interactief, met vervolgvragen
     docrag export-chats [--markdown] [-o bestand]
     docrag import-chats bestand.json

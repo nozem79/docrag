@@ -48,8 +48,9 @@ jobs:
           sudo apt-get install -y ./dist/docrag_*_all.deb
           docrag --version
           docrag serve --port 8484 &
-          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8484/api/config && break; sleep 2; done
-          curl -sf http://127.0.0.1:8484/ | grep -q "docrag"
+          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:8484/api/config && break; sleep 2; done
+          page="$(curl -sf http://127.0.0.1:8484/)"
+          grep -q "docrag" <<< "$page"
 
       - name: Fixed names for 'latest/download'
         run: |

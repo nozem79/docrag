@@ -14,6 +14,7 @@ Every answer shows which documentation it is based on.
 - Multiple computers: the desktop builds the index, laptops fetch it from a shared folder (for example Nextcloud)
 - Add documentation for other programs with a link; docrag finds out where it is
 - Careful with video memory: models are unloaded when they are not needed
+- Optional internet search via your own SearXNG or Ollama's web search, for questions the manuals do not cover
 - English and Dutch (follows your desktop language, or choose in the settings)
 
 Requires: [Ollama](https://ollama.com) on this computer or on your network (or an external API).
