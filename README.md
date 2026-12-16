@@ -104,15 +104,22 @@ en.json to for example `de.json`, translate the right-hand side and add the lang
 
 ## Releasing a new version
 
-1. Put the new version number in `VERSION` and in `src/docrag.py` (line `VERSION = "..."`).
-2. Commit and push.
-3. Create a tag and push it:
+One command does everything: set the version, commit, tag and push.
 
-       git tag v1.7.0
-       git push origin v1.7.0
+    ./release.sh 1.7.1
 
 GitHub then builds the deb and rpm packages, tests the Nix build and puts everything under
-[Releases](https://github.com/nozem79/docrag/releases).
+[Releases](https://github.com/nozem79/docrag/releases). With the GitHub CLI (`gh`) installed
+and logged in, the script waits for the build and tells you when the release is ready.
+
+Other uses:
+
+    ./release.sh                       # release the version that is already in VERSION
+    ./release.sh --bundle FILE.bundle  # first take commits and tags from a git bundle
+
+The script stops before pushing if something is off: uncommitted changes, GitHub being ahead
+of you, a version mismatch, an existing tag or a broken translation. It asks for confirmation
+before it pushes (`--yes` skips that).
 
 ## License
 
