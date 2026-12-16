@@ -41,6 +41,8 @@ import urllib.parse
 import urllib.request
 import uuid
 import zipfile
+
+from docrag_i18n import LANGUAGES, catalog, get_lang, set_lang, tr
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from fnmatch import fnmatch
@@ -49,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 
-VERSION = "1.6.2"
+VERSION = "1.7.0"
 EXTS = {".md", ".markdown", ".html", ".htm", ".txt", ".rst", ".adoc"}
 BATCH = 32
 COLLECTION = "docs"
@@ -62,7 +64,7 @@ USER_CONFIG = Path.home() / ".config/docrag/sources.toml"
 SYSTEM_CONFIG = Path("/etc/docrag/sources.toml")
 
 ALL_SYSTEMS = {"debian": "Debian", "ubuntu": "Ubuntu", "fedora": "Fedora", "nixos": "NixOS / Nix"}
-SERVER_TYPES = {"ollama": "Ollama", "ollama-cloud": "Ollama Cloud", "openai": "OpenAI-compatibel"}
+SERVER_TYPES = {"ollama": "Ollama", "ollama-cloud": "Ollama Cloud", "openai": "OpenAI-compatibel"}   # labels via tr()
 
 SYSTEM_PROMPT = (
     "Je bent een behulpzame Linux-assistent. "
@@ -96,8 +98,8 @@ def answer_style(cfg):
 
 
 def system_prompt(cfg, system_label=None):
-    p = SYSTEM_PROMPT + STYLE_PROMPTS[answer_style(cfg)]
-    return p + (f" De vraag gaat over {system_label}." if system_label else "")
+    p = tr(SYSTEM_PROMPT) + tr(STYLE_PROMPTS[answer_style(cfg)])
+    return p + (tr(" De vraag gaat over {system_label}.", system_label=system_label) if system_label else "")
 
 
 class AIError(Exception):
@@ -123,7 +125,7 @@ def default_config_path():
     for p in candidates:
         if p.exists():
             return p
-    sys.exit("Geen sources.toml gevonden. Draai 'docrag init' of geef er een op met -c.")
+    sys.exit(tr("Geen sources.toml gevonden. Draai 'docrag init' of geef er een op met -c."))
 
 
 def read_raw(path):
@@ -192,6 +194,7 @@ def load_config(path):
     cfg = normalize(raw)
     cfg["_raw"], cfg["_path"] = raw, Path(path)
     apply_sync_role(cfg)
+    set_lang(cfg["general"].get("language", ""))
     return cfg
 
 
@@ -286,16 +289,16 @@ def save_raw(raw, path):
 
 def cmd_init():
     if USER_CONFIG.exists():
-        print(f"Bestaat al: {USER_CONFIG}")
+        print(tr("Bestaat al: {USER_CONFIG}", USER_CONFIG=USER_CONFIG))
         return
     src = next((p for p in (SYSTEM_CONFIG, HERE / "sources.toml") if p.exists()), None)
     if not src:
-        sys.exit("Geen standaardconfig gevonden om te kopiëren.")
+        sys.exit(tr("Geen standaardconfig gevonden om te kopiëren."))
     USER_CONFIG.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(src, USER_CONFIG)
     os.chmod(USER_CONFIG, 0o600)
-    print(f"Config aangemaakt: {USER_CONFIG}")
-    print("Pas die aan, of gebruik de instellingen in 'docrag app'.")
+    print(tr("Config aangemaakt: {USER_CONFIG}", USER_CONFIG=USER_CONFIG))
+    print(tr("Pas die aan, of gebruik de instellingen in 'docrag app'."))
 
 
 # ---- bronnen ----
@@ -344,7 +347,7 @@ def fetch_git(src, base, log=print):
     dest = base / src["name"]
     paths = src.get("paths", [])
     if not (dest / ".git").exists():
-        log(f"  ophalen: {src['url']}")
+        log(tr("  ophalen: {src_url}", src_url=src['url']))
         cmd = ["git", "clone", "--depth", "1", "--filter=blob:none"]
         if paths:
             cmd.append("--sparse")
@@ -352,7 +355,7 @@ def fetch_git(src, base, log=print):
         if paths:
             _run_logged(["git", "-C", str(dest), "sparse-checkout", "set", *paths], log)
     else:
-        log(f"  bijwerken: {src['name']}")
+        log(tr("  bijwerken: {src_name}", src_name=src['name']))
         _run_logged(["git", "-C", str(dest), "fetch", "--depth", "1", "origin"], log)
         _run_logged(["git", "-C", str(dest), "reset", "--hard", "FETCH_HEAD"], log)
 
@@ -389,7 +392,7 @@ def man_roots():
 
 def fetch_man(cfg, base, log=print):
     if not shutil.which("man"):
-        log("  man niet gevonden, manpages overgeslagen")
+        log(tr("  man niet gevonden, manpages overgeslagen"))
         return
     jobs, seen = [], set()
     for sec in cfg["man"].get("sections", ["1", "5", "8"]):
@@ -403,32 +406,32 @@ def fetch_man(cfg, base, log=print):
                     continue
                 seen.add((sec, name))
                 jobs.append((page, base / f"man{sec}" / (name + ".txt")))
-    log(f"  manpages omzetten: {len(jobs)} (alleen nieuwe of gewijzigde)")
+    log(tr("  manpages omzetten: {len_jobs} (alleen nieuwe of gewijzigde)", len_jobs=len(jobs)))
     with ThreadPoolExecutor(max_workers=os.cpu_count() or 2) as ex:
         list(ex.map(lambda j: render_man(*j), jobs))
 
 
 def fetch_web(src, data_dir, log=print, progress=None, stop=None):
     import docrag_web
-    log(f"  website ophalen: {src['start']}")
+    log(tr("  website ophalen: {src_start}", src_start=src['start']))
     try:
         docrag_web.crawl_site(src, data_dir / "web" / src["name"], log=log, progress=progress, stop=stop)
     except docrag_web.WebError as e:
-        log(f"  FOUT bij {src['name']}: {e}")
+        log(tr("  FOUT bij {src_name}: {e}", src_name=src['name'], e=e))
 
 
 def cmd_fetch(cfg, log=print, only=None, progress=None, stop=None):
     """Haalt documentatie op. only = naam van één bron."""
     base = cfg["index"]["data_dir"] / "src"
     base.mkdir(parents=True, exist_ok=True)
-    log("Documentatie ophalen..." if not only else f"Bron {only} ophalen...")
+    log(tr("Documentatie ophalen...") if not only else tr("Bron {only} ophalen...", only=only))
     for src in cfg["git"]:
         if not source_enabled(cfg, src) or (only and src["name"] != only):
             continue
         try:
             fetch_git(src, base, log)
         except (subprocess.CalledProcessError, OSError) as e:
-            log(f"  FOUT bij {src['name']}: {e}")
+            log(tr("  FOUT bij {src_name}: {e}", src_name=src['name'], e=e))
     for src in cfg["web"]:
         if not source_enabled(cfg, src) or (only and src["name"] != only):
             continue
@@ -441,7 +444,7 @@ def cmd_fetch(cfg, log=print, only=None, progress=None, stop=None):
         fetch_man(cfg, cfg["index"]["data_dir"] / "man", log)
     for src in cfg["local"]:
         if source_enabled(cfg, src) and not expand(src["path"]).exists():
-            log(f"  let op: {src['path']} bestaat niet (pakket geïnstalleerd?)")
+            log(tr("  let op: {src_path} bestaat niet (pakket geïnstalleerd?)", src_path=src['path']))
 
 
 # =====================================================================
@@ -655,12 +658,12 @@ def _http(server, method, path, body=None, timeout=600):
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")[:300]
         if e.code in (401, 403):
-            raise AIError(f"{server['name']}: geen toegang ({e.code}). Klopt de API-sleutel of het wachtwoord?")
+            raise AIError(tr("{server_name}: geen toegang ({e_code}). Klopt de API-sleutel of het wachtwoord?", server_name=server['name'], e_code=e.code))
         if e.code == 404 and "not found" in detail.lower() and body and body.get("model"):
-            hint = (f" Download het via Instellingen > Zoekmodel, of met: ollama pull {body['model']}"
+            hint = (tr(" Download het via Instellingen > Zoekmodel, of met: ollama pull {body_model}", body_model=body['model'])
                     if server.get("type") == "ollama" else "")
-            raise AIError(f"{server['name']}: model '{body['model']}' niet gevonden.{hint}")
-        raise AIError(f"{server['name']}: fout {e.code}: {detail}")
+            raise AIError(tr("{server_name}: model '{body_model}' niet gevonden.{hint}", server_name=server['name'], body_model=body['model'], hint=hint))
+        raise AIError(tr("{server_name}: fout {e_code}: {detail}", server_name=server['name'], e_code=e.code, detail=detail))
 
 
 def _is_openai(server):
@@ -678,7 +681,7 @@ def list_models(server, timeout=10):
     except AIError:
         raise
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise AIError(f"{server['name']}: niet bereikbaar ({getattr(e, 'reason', e)})")
+        raise AIError(tr("{server_name}: niet bereikbaar ({getattr_e_reason_e})", server_name=server['name'], getattr_e_reason_e=getattr(e, 'reason', e)))
 
 
 def reachable(server):
@@ -711,7 +714,7 @@ def provider_embed(server, model, texts, keep_alive=None):
         data = json.load(_http(server, "POST", "/api/embed", body))
         return data["embeddings"]
     except (KeyError, ValueError) as e:
-        raise AIError(f"{server['name']}: onverwacht antwoord bij embeddings ({e})")
+        raise AIError(tr("{server_name}: onverwacht antwoord bij embeddings ({e})", server_name=server['name'], e=e))
 
 
 THINK_CHOICES = ("", "on", "off", "low", "medium", "high")
@@ -826,7 +829,7 @@ def provider_chat(server, messages, think=None):
     """Streamt een chatantwoord. Geeft een generator met (soort, tekst): soort is 'content' of 'thinking'."""
     model = server.get("chat_model")
     if not model:
-        raise AIError(f"{server['name']}: geen chatmodel ingesteld.")
+        raise AIError(tr("{server_name}: geen chatmodel ingesteld.", server_name=server['name']))
     if _is_openai(server):
         resp = _http(server, "POST", "/chat/completions",
                      {"model": model, "messages": messages, "stream": True})
@@ -887,7 +890,7 @@ def provider_chat(server, messages, think=None):
 def pull_model(server, model, progress):
     """Downloadt een model op een Ollama-server. progress(tekst, fractie of None)."""
     if server["type"] != "ollama":
-        raise AIError("Modellen downloaden kan alleen op een eigen Ollama-server.")
+        raise AIError(tr("Modellen downloaden kan alleen op een eigen Ollama-server."))
     resp = _http(server, "POST", "/api/pull", {"model": model, "stream": True}, timeout=3600)
     for raw in resp:
         if not raw.strip():
@@ -925,8 +928,8 @@ class Router:
                         self.cache[kind] = (s, time.time())
                         return s
             self.cache.pop(kind, None)
-        names = ", ".join(f"{s['name']} ({s['url']})" for s in servers) or "geen servers ingesteld"
-        raise AIError(f"Geen AI-server bereikbaar: {names}")
+        names = ", ".join(f"{s['name']} ({s['url']})" for s in servers) or tr("geen servers ingesteld")
+        raise AIError(tr("Geen AI-server bereikbaar: {names}", names=names))
 
     def call(self, kind, servers, fn):
         """Voert fn(server) uit; bij een verbindingsfout één keer opnieuw met een andere server."""
@@ -936,7 +939,7 @@ class Router:
                 return fn(server), server
             except (urllib.error.URLError, OSError) as e:
                 if attempt == 1:
-                    raise AIError(f"{server['name']}: verbinding mislukt ({getattr(e, 'reason', e)})")
+                    raise AIError(tr("{server_name}: verbinding mislukt ({getattr_e_reason_e})", server_name=server['name'], getattr_e_reason_e=getattr(e, 'reason', e)))
 
 
 ROUTER = Router()
@@ -1016,9 +1019,9 @@ def free_memory(cfg, everything=False, log=print):
             if everything or m["docrag"]:
                 try:
                     unload_model(server, m["name"])
-                    freed.append(f"{m['name']} op {server['name']}")
+                    freed.append(tr("{m_name} op {server_name}", m_name=m['name'], server_name=server['name']))
                 except (AIError, urllib.error.URLError, OSError) as e:
-                    log(f"Vrijgeven van {m['name']} mislukt: {e}")
+                    log(tr("Vrijgeven van {m_name} mislukt: {e}", m_name=m['name'], e=e))
     return freed
 
 
@@ -1031,7 +1034,7 @@ def release_embedding_model(cfg, log=print):
             for m in loaded_models(s):
                 if _same_model(m["name"], cfg["embedding"]["model"]):
                     unload_model(s, m["name"])
-                    log(f"Zoekmodel {m['name']} vrijgegeven op {s['name']}.")
+                    log(tr("Zoekmodel {m_name} vrijgegeven op {s_name}.", m_name=m['name'], s_name=s['name']))
         except (AIError, urllib.error.URLError, OSError, ValueError):
             pass
 
@@ -1048,7 +1051,7 @@ def get_collection(cfg, reset=False):
     try:
         import chromadb
     except ImportError:
-        sys.exit("chromadb ontbreekt. Installeer met: pip install chromadb (of: sudo docrag-setup)")
+        sys.exit(tr("chromadb ontbreekt. Installeer met: pip install chromadb (of: sudo docrag-setup)"))
     db = chromadb.PersistentClient(path=str(cfg["index"]["root"] / "chroma"))
     if reset and COLLECTION in [c if isinstance(c, str) else c.name for c in db.list_collections()]:
         db.delete_collection(COLLECTION)
@@ -1085,7 +1088,7 @@ def cmd_index(cfg, rebuild=False, col=None, log=print, progress=None, stop=None,
     model = cfg["embedding"]["model"]
     used = index_embed_model(cfg)
     if used and used != model and not rebuild:
-        log(f"Het zoekmodel is gewijzigd ({used} -> {model}): index wordt opnieuw opgebouwd.")
+        log(tr("Het zoekmodel is gewijzigd ({used} -> {model}): index wordt opnieuw opgebouwd.", used=used, model=model))
         rebuild = True
     if col is None or rebuild:
         col = get_collection(cfg, reset=rebuild)
@@ -1120,7 +1123,7 @@ def cmd_index(cfg, rebuild=False, col=None, log=print, progress=None, stop=None,
     for k in stale:
         manifest.pop(k, None)
 
-    log(f"Indexeren: {len(current)} bestanden, {len(todo)} nieuw of gewijzigd, {len(removed)} verwijderd")
+    log(tr("Indexeren: {len_current} bestanden, {len_todo} nieuw of gewijzigd, {len_removed} verwijderd", len_current=len(current), len_todo=len(todo), len_removed=len(removed)))
     mpath.parent.mkdir(parents=True, exist_ok=True)
     meta_path(cfg).write_text(json.dumps({"embed_model": model}))
     if stale or removed:
@@ -1140,7 +1143,7 @@ def cmd_index(cfg, rebuild=False, col=None, log=print, progress=None, stop=None,
         if progress:
             # Voortgang naar hoeveelheid tekst, niet naar aantal bestanden: grote bestanden tellen zwaarder.
             frac = min(1.0, done_bytes / total_bytes)
-            progress(frac, f"{embedded} van {total_chunks}+ stukken{extra}")
+            progress(frac, tr("{embedded} van {total_chunks}+ stukken{extra}", embedded=embedded, total_chunks=total_chunks, extra=extra))
 
     def wait_pending():
         nonlocal pending
@@ -1179,26 +1182,26 @@ def cmd_index(cfg, rebuild=False, col=None, log=print, progress=None, stop=None,
     try:
         for n, (key, name, path, h, nbytes) in enumerate(todo, 1):
             if stop and stop.is_set():
-                log("Gestopt. Wat al klaar was, blijft bewaard.")
+                log(tr("Gestopt. Wat al klaar was, blijft bewaard."))
                 break
             text = read_doc(path)
             chunks = chunk_doc(text, size, overlap) if text else []
             big = len(chunks) >= 200
             if big:
-                log(f"  groot bestand: {key} ({len(chunks)} stukken, {nbytes // 1024} KB)")
+                log(tr("  groot bestand: {key} ({len_chunks} stukken, {nbytes_1024} KB)", key=key, len_chunks=len(chunks), nbytes_1024=nbytes // 1024))
             for i, (head, body) in enumerate(chunks):
                 queue.append((hashlib.sha1(f"{key}#{i}".encode()).hexdigest(),
                               f"Bron: {key}\nOnderwerp: {head}\n\n{body}",
                               {"key": key, "source": name, "path": str(path), "heading": head}))
             total_chunks += len(chunks)
             files.append((key, h, total_chunks))
-            embed_queue(label=f" (bezig met {key.rsplit('/', 1)[-1]})" if big else "")
+            embed_queue(label=tr(" (bezig met {key_rsplit_1_1})", key_rsplit_1_1=key.rsplit('/', 1)[-1]) if big else "")
             write_ready()
             done_bytes += nbytes
             report()
             if n % 100 == 0:
                 rate = embedded / max(time.time() - started, 0.001)
-                log(f"  {n}/{len(todo)} bestanden, {total_chunks} stukken ({rate:.0f} stukken/s)")
+                log(tr("  {n}/{len_todo} bestanden, {total_chunks} stukken ({rate:.0f} stukken/s)", n=n, len_todo=len(todo), total_chunks=total_chunks, rate=rate))
         embed_queue(all_of_it=True)
         if files and not ready:          # alleen lege bestanden over
             for k, h, _ in files:
@@ -1208,13 +1211,13 @@ def cmd_index(cfg, rebuild=False, col=None, log=print, progress=None, stop=None,
         wait_pending()
         if todo:
             rate = embedded / max(time.time() - started, 0.001)
-            log(f"  {len(todo)}/{len(todo)} bestanden, {total_chunks} stukken ({rate:.0f} stukken/s)")
+            log(tr("  {len_todo}/{len_todo} bestanden, {total_chunks} stukken ({rate:.0f} stukken/s)", len_todo=len(todo), total_chunks=total_chunks, rate=rate))
     finally:
         writer.shutdown(wait=True)
         if embedded:
             release_embedding_model(cfg, log)
     mpath.write_text(json.dumps(manifest))
-    log(f"Klaar. Index bevat {col.count()} stukken.")
+    log(tr("Klaar. Index bevat {col_count} stukken.", col_count=col.count()))
     return col
 
 
@@ -1233,24 +1236,24 @@ def server_running():
 def cmd_pull_index(cfg, host, force):
     host = host or cfg["sync"].get("index_host")
     if not host:
-        sys.exit("Geef een machine op met --from, of vul index_host in bij de instellingen.")
+        sys.exit(tr("Geef een machine op met --from, of vul index_host in bij de instellingen."))
     if not shutil.which("rsync"):
-        sys.exit("rsync ontbreekt. Installeer met: sudo apt install rsync (of dnf install rsync)")
+        sys.exit(tr("rsync ontbreekt. Installeer met: sudo apt install rsync (of dnf install rsync)"))
     if server_running() and not force:
-        sys.exit("docrag draait nog (app of webserver). Sluit die eerst "
-                 "(systemctl --user stop docrag-web), of gebruik --force.")
+        sys.exit(tr("docrag draait nog (app of webserver). Sluit die eerst "
+                 "(systemctl --user stop docrag-web), of gebruik --force."))
     remote = cfg["sync"].get("index_path", ".local/share/docrag").rstrip("/") + "/"
     local = cfg["index"]["data_dir"]
     local.mkdir(parents=True, exist_ok=True)
     cmd = ["rsync", "-a", "--delete", "--info=progress2",
            "--exclude", "chats/", "--exclude", "chats.db*", "--exclude", "*.tmp", "--exclude", "browser/",
            f"{host}:{remote}", f"{local}/"]
-    print("Index ophalen:", " ".join(cmd))
+    print(tr("Index ophalen:"), " ".join(cmd))
     try:
         subprocess.run(cmd, check=True)
     except subprocess.CalledProcessError as e:
-        sys.exit(f"rsync mislukt ({e.returncode}). Werkt 'ssh {host}' zonder wachtwoord?")
-    print("Klaar.")
+        sys.exit(tr("rsync mislukt ({e_returncode}). Werkt 'ssh {host}' zonder wachtwoord?", e_returncode=e.returncode, host=host))
+    print(tr("Klaar."))
 
 
 # =====================================================================
@@ -1279,7 +1282,7 @@ def start_answer(cfg, question, hits, history=(), system_label=None, indexing=Fa
     sys_prompt = system_prompt(cfg, system_label)
     messages = [{"role": "system", "content": sys_prompt}]
     messages += [{"role": m["role"], "content": m["content"]} for m in list(history)[-HISTORY_MESSAGES:]]
-    messages.append({"role": "user", "content": f"Bronnen:\n\n{context}\n\nVraag: {question}"})
+    messages.append({"role": "user", "content": tr("Bronnen:\n\n{context}\n\nVraag: {question}", context=context, question=question)})
     think = cfg["chat"].get("think")
     servers, kind = chat_servers(cfg), "chat"
     if indexing and cfg["general"].get("avoid_busy_gpu"):
@@ -1305,15 +1308,15 @@ def strip_think(text):
 
 
 def model_label(server):
-    return f"{server['chat_model']} op {server['name']}"
+    return tr("{server_chat_model} op {server_name}", server_chat_model=server['chat_model'], server_name=server['name'])
 
 
 def cmd_ask(cfg, question, system, source, show_context):
     col = get_collection(cfg)
     if col.count() == 0:
-        sys.exit("De index is leeg. Draai eerst: docrag update (of pull-index)")
+        sys.exit(tr("De index is leeg. Draai eerst: docrag update (of pull-index)"))
     if system and system not in cfg["systems"]:
-        sys.exit(f"Onbekend systeem '{system}'. Kies uit: {', '.join(cfg['systems'])}")
+        sys.exit(tr("Onbekend systeem '{system}'. Kies uit: {join_cfg_systems}", system=system, join_cfg_systems=', '.join(cfg['systems'])))
     label = cfg["systems"].get(system) if system else None
     history = []
 
@@ -1321,7 +1324,7 @@ def cmd_ask(cfg, question, system, source, show_context):
         prev = [m["content"] for m in history if m["role"] == "user"][-1:]
         hits = retrieve(cfg, col, "\n".join(prev + [q]), system, source)
         if not hits:
-            print("Niets gevonden in de index.")
+            print(tr("Niets gevonden in de index."))
             return
         if show_context:
             print("\n\n".join(f"[{i}] {d}" for i, (d, _) in enumerate(hits, 1)) + "\n" + "-" * 60)
@@ -1330,16 +1333,16 @@ def cmd_ask(cfg, question, system, source, show_context):
         for kind, t in gen:
             if kind == "rethink":
                 answer = ""
-                print("\n\n(hierboven stond de gedachtegang van het model; het antwoord:)\n", flush=True)
+                print(tr("\n\n(hierboven stond de gedachtegang van het model; het antwoord:)\n"), flush=True)
                 continue
             if kind == "thinking":
                 if not thinking_shown:
-                    print("(denkt na...)", flush=True)
+                    print(tr("(denkt na...)"), flush=True)
                     thinking_shown = True
                 continue
             answer += t
             print(t, end="", flush=True)
-        print(f"\n\n({model_label(server)})\nBronnen:")
+        print(tr("\n\n({model_label_server})\nBronnen:", model_label_server=model_label(server)))
         for s in source_info(hits):
             head = f"  ({s['heading']})" if s["heading"] else ""
             print(f"  [{s['n']}] {resolve_key(cfg, s['key']) or s['key']}{head}")
@@ -1348,7 +1351,7 @@ def cmd_ask(cfg, question, system, source, show_context):
     if question:
         one(question)
         return
-    print("Stel je vraag (leeg of Ctrl+D om te stoppen). Vervolgvragen gebruiken het gesprek.")
+    print(tr("Stel je vraag (leeg of Ctrl+D om te stoppen). Vervolgvragen gebruiken het gesprek."))
     while True:
         try:
             q = input("\n> ").strip()
@@ -1370,16 +1373,15 @@ def cmd_stats(cfg):
     for k in manifest:
         s = k.split("/", 1)[0]
         per[s] = per.get(s, 0) + 1
-    print(f"Stukken in index: {col.count()} (zoekmodel: {index_embed_model(cfg) or cfg['embedding']['model']})")
+    print(tr("Stukken in index: {col_count} (zoekmodel: {index_embed_model_cf})", col_count=col.count(), index_embed_model_cf=index_embed_model(cfg) or cfg['embedding']['model']))
     for s, n in sorted(per.items()):
-        print(f"  {s}: {n} bestanden")
-    print(f"Chats: {cfg['chats']['dir']} ({len(list(cfg['chats']['dir'].glob('*.json')))} bestanden)")
-    print("AI-servers (in volgorde van voorkeur):")
+        print(tr("  {s}: {n} bestanden", s=s, n=n))
+    print(tr("Chats: {cfg_chats_dir} ({len_list_cfg_chats_d} bestanden)", cfg_chats_dir=cfg['chats']['dir'], len_list_cfg_chats_d=len(list(cfg['chats']['dir'].glob('*.json')))))
+    print(tr("AI-servers (in volgorde van voorkeur):"))
     for s in cfg["servers"]:
-        ok = "bereikbaar" if reachable(s) else "niet bereikbaar"
-        print(f"  {s['name']} [{SERVER_TYPES.get(s['type'], s['type'])}]: {s['url']}  "
-              f"chatmodel {s['chat_model'] or '-'}  [{ok}]")
-    print(f"Zoekmodel {cfg['embedding']['model']} via: {', '.join(cfg['embedding']['servers'])}")
+        ok = "bereikbaar" if reachable(s) else tr("niet bereikbaar")
+        print(tr("  {s_name} [{server_types_get_s_t}]: {s_url}  chatmodel {s_chat_model_or}  [{ok}]", s_name=s['name'], server_types_get_s_t=tr(SERVER_TYPES.get(s['type'], s['type'])), s_url=s['url'], s_chat_model_or=s['chat_model'] or '-', ok=ok))
+    print(tr("Zoekmodel {cfg_embedding_model} via: {join_cfg_embedding_s}", cfg_embedding_model=cfg['embedding']['model'], join_cfg_embedding_s=', '.join(cfg['embedding']['servers'])))
 
 
 # =====================================================================
@@ -1401,10 +1403,10 @@ def sources_overview(cfg):
     out = []
     for kind, s in configured_sources(cfg):
         where = {"git": s.get("url", ""), "web": s.get("start", ""), "local": str(s.get("path", "")),
-                 "man": "manpages van deze computer"}[kind]
+                 "man": tr("manpages van deze computer")}[kind]
         if kind == "git" and s.get("paths"):
             where += "  (" + ", ".join(p + "/" for p in s["paths"]) + ")"
-        out.append({"name": s["name"], "kind": kind, "kind_label": KIND_LABEL[kind], "where": where,
+        out.append({"name": s["name"], "kind": kind, "kind_label": tr(KIND_LABEL[kind]), "where": where,
                     "enabled": s.get("enabled", True) is not False, "active": source_enabled(cfg, s),
                     "systems": s.get("systems", []), "own": bool(s.get("own")), "files": counts.get(s["name"], 0),
                     "max_pages": s.get("max_pages")})
@@ -1429,20 +1431,20 @@ def source_entry(body, taken):
     if kind == "local":
         path = str(body.get("path", "")).strip()
         if not path or not expand(path).is_dir():
-            raise ValueError(f"Map bestaat niet: {path}")
+            raise ValueError(tr("Map bestaat niet: {path}", path=path))
         return "local", {"name": name, "path": path, "systems": systems, "own": True}
     c = body.get("candidate") or {}
     if kind == "git":
         url = str(c.get("url") or body.get("url") or "").strip()
         if not re.match(r"^(https?|git|ssh)://|^git@", url):
-            raise ValueError("Ongeldige git-link.")
+            raise ValueError(tr("Ongeldige git-link."))
         e = {"name": name, "url": url, "paths": [str(x) for x in c.get("paths", []) if x],
              "systems": systems, "own": True}
         return "git", e
     if kind == "web":
         start = str(c.get("start") or "").strip()
         if not re.match(r"^https?://", start):
-            raise ValueError("Ongeldige link.")
+            raise ValueError(tr("Ongeldige link."))
         e = {"name": name, "start": start, "prefixes": [str(x) for x in c.get("prefixes", []) if x] or None,
              "method": c.get("method") if c.get("method") in ("llms", "sitemap", "crawl") else "crawl",
              "max_pages": max(10, min(int(body.get("max_pages") or 2000), 50000)),
@@ -1452,7 +1454,7 @@ def source_entry(body, taken):
         if c.get("sitemaps"):
             e["sitemaps"] = [str(x) for x in c["sitemaps"]]
         return "web", {k: v for k, v in e.items() if v is not None}
-    raise ValueError("Onbekende soort bron.")
+    raise ValueError(tr("Onbekende soort bron."))
 
 
 def raw_add_source(raw, kind, entry):
@@ -1479,10 +1481,10 @@ def raw_remove_source(raw, name):
         for s in list(raw.get(kind, [])):
             if s.get("name") == name:
                 if not s.get("own"):
-                    raise ValueError("Standaardbronnen kun je alleen uitzetten, niet verwijderen.")
+                    raise ValueError(tr("Standaardbronnen kun je alleen uitzetten, niet verwijderen."))
                 raw[kind].remove(s)
                 return kind
-    raise ValueError(f"Bron {name} niet gevonden.")
+    raise ValueError(tr("Bron {name} niet gevonden.", name=name))
 
 
 def purge_source_data(cfg, name, col):
@@ -1502,32 +1504,32 @@ def purge_source_data(cfg, name, col):
 
 def cmd_add_source(cfg, url, name, pick, systems, max_pages, yes):
     import docrag_web
-    print(f"Documentatie zoeken vanaf {url} ...")
+    print(tr("Documentatie zoeken vanaf {url} ...", url=url))
     try:
         cands = docrag_web.discover(url, log=lambda s: print("  " + s))
     except docrag_web.WebError as e:
         sys.exit(str(e))
     if not cands:
-        sys.exit("Geen documentatie gevonden. Probeer de link van de documentatiesite of de git-repo zelf.")
-    print("\nGevonden:")
+        sys.exit(tr("Geen documentatie gevonden. Probeer de link van de documentatiesite of de git-repo zelf."))
+    print(tr("\nGevonden:"))
     for i, c in enumerate(cands, 1):
-        how = {"llms": "llms.txt", "sitemap": "sitemap", "crawl": "links volgen"}.get(c.get("method"), "git")
+        how = {"llms": "llms.txt", "sitemap": "sitemap", "crawl": tr("links volgen")}.get(c.get("method"), "git")
         size = c["pages"] or c.get("links_on_start") or "?"
         label = c["title"] if c["kind"] == "git" else f"{c['prefixes'][0]}  ({c.get('title', '')[:50]})"
         print(f"  {i}. [{'git-repo' if c['kind'] == 'git' else 'website'}] {label}")
-        print(f"     ongeveer {size} pagina's/bestanden, via {how}" + ("   <- aanbevolen" if c.get("recommended") else ""))
+        print(tr("     ongeveer {size} pagina's/bestanden, via {how}", size=size, how=how) + ("   <- aanbevolen" if c.get("recommended") else ""))
         for w in c.get("warnings", []):
-            print(f"     let op: {w}")
+            print(tr("     let op: {w}", w=w))
     if pick is None:
         if yes:
             pick = 1
         else:
             try:
-                pick = int(input(f"\nWelke toevoegen? [1-{len(cands)}, 0 = geen] ").strip() or "1")
+                pick = int(input(tr("\nWelke toevoegen? [1-{len_cands}, 0 = geen] ", len_cands=len(cands))).strip() or "1")
             except (ValueError, EOFError):
                 pick = 0
     if not 1 <= pick <= len(cands):
-        print("Niets toegevoegd.")
+        print(tr("Niets toegevoegd."))
         return
     c = cands[pick - 1]
     raw = json.loads(json.dumps(cfg["_raw"]))
@@ -1537,7 +1539,7 @@ def cmd_add_source(cfg, url, name, pick, systems, max_pages, yes):
     raw_add_source(raw, kind, entry)
     path = USER_CONFIG if cfg["_path"] == SYSTEM_CONFIG or not os.access(cfg["_path"].parent, os.W_OK) else cfg["_path"]
     save_raw(raw, path)
-    print(f"Bron '{entry['name']}' toegevoegd aan {path}. Ophalen en indexeren...")
+    print(tr("Bron '{entry_name}' toegevoegd aan {path}. Ophalen en indexeren...", entry_name=entry['name'], path=path))
     cfg = load_config(path)
     cmd_fetch(cfg, only=entry["name"])
     cmd_index(cfg)
@@ -1574,19 +1576,19 @@ def publish_snapshot(cfg, log=print):
     """Zet de index als één bestand in de gedeelde map. Alleen op de computer die indexeert."""
     target = share_dir(cfg)
     if not target:
-        raise ValueError("Geen gedeelde map ingesteld.")
+        raise ValueError(tr("Geen gedeelde map ingesteld."))
     if sync_role(cfg) == "reader":
-        raise ValueError("Deze computer haalt de index op; hij deelt hem niet.")
+        raise ValueError(tr("Deze computer haalt de index op; hij deelt hem niet."))
     target.mkdir(parents=True, exist_ok=True)
     root = cfg["index"]["root"]
     if not (root / "chroma").exists():
-        raise ValueError("Er is nog geen index om te delen.")
+        raise ValueError(tr("Er is nog geen index om te delen."))
     created = datetime.now().astimezone().isoformat(timespec="seconds")
     meta = {"format": "docrag-index", "version": 1, "docrag": VERSION, "created": created,
             "machine": socket.gethostname(), "embed_model": index_embed_model(cfg) or cfg["embedding"]["model"],
             "sources": snapshot_sources(cfg)}
     tmp = target / f".{SNAP_FILE}.{os.getpid()}.tmp"
-    log(f"Index-kopie maken in {target} ...")
+    log(tr("Index-kopie maken in {target} ...", target=target))
     count = 0
     with tarfile.open(tmp, "w:gz", compresslevel=6) as tar:
         info = tarfile.TarInfo("meta.json")
@@ -1615,7 +1617,7 @@ def publish_snapshot(cfg, log=print):
     mtmp = target / f".{SNAP_META}.{os.getpid()}.tmp"
     mtmp.write_text(json.dumps({k: v for k, v in meta.items() if k != "sources"}, indent=1))
     os.replace(mtmp, target / SNAP_META)
-    log(f"Gedeeld: {count} documenten, {meta['size'] // (1024 * 1024)} MB ({target / SNAP_FILE})")
+    log(tr("Gedeeld: {count} documenten, {meta_size_1024_1024} MB ({target_snap_file})", count=count, meta_size_1024_1024=meta['size'] // (1024 * 1024), target_snap_file=target / SNAP_FILE))
     return meta
 
 
@@ -1639,11 +1641,11 @@ def import_snapshot(cfg, log=print, force=False):
     """Haalt een nieuwere kopie uit de gedeelde map. Geeft het pad van de nieuwe index, of None."""
     d = share_dir(cfg)
     if not d:
-        raise ValueError("Geen gedeelde map ingesteld.")
+        raise ValueError(tr("Geen gedeelde map ingesteld."))
     try:
         remote = json.loads((d / SNAP_META).read_text())
     except (OSError, ValueError):
-        log(f"Nog geen index-kopie gevonden in {d}.")
+        log(tr("Nog geen index-kopie gevonden in {d}.", d=d))
         return None
     data = cfg["index"]["data_dir"]
     snaps = data / "snap"
@@ -1654,13 +1656,13 @@ def import_snapshot(cfg, log=print, force=False):
         current = ""
     new_id = remote["sha256"][:16]
     if new_id == current and not force:
-        log(f"Index is al bijgewerkt (kopie van {remote.get('machine', '?')}, {remote.get('created', '?')}).")
+        log(tr("Index is al bijgewerkt (kopie van {remote_get_machine}, {remote_get_created}).", remote_get_machine=remote.get('machine', '?'), remote_get_created=remote.get('created', '?')))
         return None
     tar_path = d / SNAP_FILE
     if not tar_path.exists() or tar_path.stat().st_size != remote.get("size") or _sha256(tar_path) != remote["sha256"]:
-        log("De kopie in de map is nog niet volledig gesynchroniseerd. Later opnieuw proberen.")
+        log(tr("De kopie in de map is nog niet volledig gesynchroniseerd. Later opnieuw proberen."))
         return None
-    log(f"Nieuwe index-kopie van {remote.get('machine', '?')} ({remote.get('created', '?')}) uitpakken...")
+    log(tr("Nieuwe index-kopie van {remote_get_machine} ({remote_get_created}) uitpakken...", remote_get_machine=remote.get('machine', '?'), remote_get_created=remote.get('created', '?')))
     target = snaps / new_id
     tmp = snaps / f".{new_id}.tmp"
     shutil.rmtree(tmp, ignore_errors=True)
@@ -1671,14 +1673,14 @@ def import_snapshot(cfg, log=print, force=False):
         except TypeError:   # oudere Python zonder filter
             for m in tar.getmembers():
                 if m.name.startswith(("/", "..")) or ".." in Path(m.name).parts:
-                    raise ValueError(f"Onveilig pad in kopie: {m.name}")
+                    raise ValueError(tr("Onveilig pad in kopie: {m_name}", m_name=m.name))
             tar.extractall(tmp)
     shutil.rmtree(target, ignore_errors=True)
     os.replace(tmp, target)
     ctmp = snaps / ".current.tmp"
     ctmp.write_text(new_id)
     os.replace(ctmp, snaps / "current")
-    log("Klaar. De nieuwe index wordt gebruikt.")
+    log(tr("Klaar. De nieuwe index wordt gebruikt."))
     return target
 
 
@@ -1699,7 +1701,7 @@ def maybe_publish(cfg, log=print):
         try:
             publish_snapshot(cfg, log)
         except (ValueError, OSError) as e:
-            log(f"Delen mislukt: {e}")
+            log(tr("Delen mislukt: {e}", e=e))
 
 
 # =====================================================================
@@ -1802,9 +1804,9 @@ class ChatStore:
                         "updated": c.get("updated", 0), "pinned": bool(c.get("pinned"))} for c in chats),
                       key=lambda c: c["updated"], reverse=True)
 
-    def create(self, system=None, title="Nieuwe chat"):
+    def create(self, system=None, title=None):
         now = time.time()
-        chat = {"id": uuid.uuid4().hex, "title": title, "system": system,
+        chat = {"id": uuid.uuid4().hex, "title": title or tr("Nieuwe chat"), "system": system,
                 "created": now, "updated": now, "messages": []}
         with self.lock:
             self._write(chat)
@@ -1888,7 +1890,7 @@ class ChatStore:
                 msg["thinking"] = str(m["thinking"])
             msgs.append(msg)
         created = float(chat.get("created") or (msgs[0]["created"] if msgs else now))
-        out = {"id": cid, "title": str(chat.get("title") or "Geïmporteerde chat")[:200],
+        out = {"id": cid, "title": str(chat.get("title") or tr("Geïmporteerde chat"))[:200],
                "system": chat.get("system") or None, "created": created,
                "updated": float(chat.get("updated") or created), "messages": msgs}
         if chat.get("pinned"):
@@ -1904,7 +1906,7 @@ class ChatStore:
         elif isinstance(data, list):
             items = data
         else:
-            raise ValueError("Geen geldig exportbestand van docrag.")
+            raise ValueError(tr("Geen geldig exportbestand van docrag."))
         new = merged = skipped = 0
         with self.lock:
             for raw in items:
@@ -1939,7 +1941,7 @@ class ChatStore:
             pass
         db.close()
         db_path.rename(db_path.with_name(db_path.name + ".geimporteerd"))
-        print(f"{n} chats overgezet uit {db_path.name}")
+        print(tr("{n} chats overgezet uit {db_path_name}", n=n, db_path_name=db_path.name))
 
 
 def safe_name(text):
@@ -1960,13 +1962,13 @@ def chats_markdown_zip(export, systems):
             used.add(name)
             lines = [f"# {c.get('title', '')}", ""]
             if c.get("system"):
-                lines += [f"Systeem: {systems.get(c['system'], c['system'])}", ""]
+                lines += [tr("Systeem: {systems_get_c_system}", systems_get_c_system=systems.get(c['system'], c['system'])), ""]
             for m in c.get("messages", []):
                 when = datetime.fromtimestamp(m.get("created", 0)).strftime("%Y-%m-%d %H:%M")
                 who = "Vraag" if m["role"] == "user" else "Antwoord"
                 lines += [f"## {who} ({when})", "", strip_think(m["content"]), ""]
                 if m.get("sources"):
-                    lines += ["Bronnen:", ""]
+                    lines += [tr("Bronnen:"), ""]
                     lines += [f"{s.get('n', i)}. {s.get('key', '')}" for i, s in enumerate(m["sources"], 1)]
                     lines.append("")
                 if m.get("model"):
@@ -1984,19 +1986,19 @@ def cmd_export(cfg, output, markdown):
     else:
         out = output or Path(f"docrag-chats {stamp}.json")
         out.write_text(json.dumps(data, ensure_ascii=False, indent=1), "utf-8")
-    print(f"{data['count']} chats geëxporteerd naar {out}")
+    print(tr("{data_count} chats geëxporteerd naar {out}", data_count=data['count'], out=out))
 
 
 def cmd_import(cfg, path):
     try:
         data = json.loads(path.read_text("utf-8"))
     except (OSError, ValueError) as e:
-        sys.exit(f"Kan {path} niet lezen: {e}")
+        sys.exit(tr("Kan {path} niet lezen: {e}", path=path, e=e))
     try:
         new, merged, skipped = ChatStore(cfg["chats"]["dir"]).import_chats(data)
     except ValueError as e:
         sys.exit(str(e))
-    print(f"Klaar: {new} nieuwe chats, {merged} samengevoegd met bestaande, {skipped} overgeslagen.")
+    print(tr("Klaar: {new} nieuwe chats, {merged} samengevoegd met bestaande, {skipped} overgeslagen.", new=new, merged=merged, skipped=skipped))
 
 
 # =====================================================================
@@ -2040,7 +2042,7 @@ class Job:
             try:
                 fn(self)
             except Exception as e:   # noqa: BLE001 - alles tonen in de interface
-                self.log(f"FOUT: {e}")
+                self.log(tr("FOUT: {e}", e=e))
                 with self.lock:
                     self.state["error"] = str(e)
             finally:
@@ -2076,7 +2078,7 @@ class Ctx:
         time.sleep(5)
         while True:
             if sync_role(self.cfg) == "reader" and share_dir(self.cfg) and not self.job.snapshot()["running"]:
-                self.job.start("sync", "Index ophalen uit gedeelde map", self.sync_job)
+                self.job.start("sync", tr("Index ophalen uit gedeelde map"), self.sync_job)
             time.sleep(1800)
 
     def sync_job(self, job):
@@ -2090,7 +2092,7 @@ class Ctx:
             with self.query_lock:
                 self.cfg = cfg
                 self.col = get_collection(cfg)
-            log(f"Index in gebruik: {self.col.count()} stukken.")
+            log(tr("Index in gebruik: {self_col_count} stukken.", self_col_count=self.col.count()))
 
     @property
     def save_path(self):
@@ -2123,7 +2125,10 @@ def public_settings(ctx):
         "setup_done": bool(cfg["general"].get("setup_done")),
         "avoid_busy_gpu": bool(cfg["general"].get("avoid_busy_gpu")),
         "answer_style": answer_style(cfg),
-        "answer_styles": ANSWER_STYLES,
+        "answer_styles": {k: tr(v) for k, v in ANSWER_STYLES.items()},
+        "language": cfg["general"].get("language", "") if cfg["general"].get("language") in LANGUAGES else "",
+        "languages": LANGUAGES,
+        "lang": get_lang(),
         "servers": servers,
         "server_types": SERVER_TYPES,
         "embedding": {"model": cfg["embedding"]["model"], "servers": cfg["embedding"]["servers"]},
@@ -2196,9 +2201,13 @@ def apply_settings(ctx, body):
         raw.setdefault("general", {})["setup_done"] = bool(body["setup_done"])
     if "avoid_busy_gpu" in body:
         raw.setdefault("general", {})["avoid_busy_gpu"] = bool(body["avoid_busy_gpu"])
+    if "language" in body:
+        if body["language"] not in ("", *LANGUAGES):
+            raise ValueError(tr("Onbekende taal."))
+        raw.setdefault("general", {})["language"] = body["language"]
     if "answer_style" in body:
         if body["answer_style"] not in ANSWER_STYLES:
-            raise ValueError("Onbekende lengte van antwoorden.")
+            raise ValueError(tr("Onbekende lengte van antwoorden."))
         raw.setdefault("general", {})["answer_style"] = body["answer_style"]
     ctx.reload(raw)
 
@@ -2244,7 +2253,7 @@ def make_handler(ctx):
         def _local_only(self):
             """Instellingen alleen vanaf deze computer wijzigen."""
             if self.client_address[0] not in ("127.0.0.1", "::1"):
-                self._send(403, {"error": "Instellingen kun je alleen op deze computer zelf wijzigen."})
+                self._send(403, {"error": tr("Instellingen kun je alleen op deze computer zelf wijzigen.")})
                 return False
             return True
 
@@ -2262,10 +2271,12 @@ def make_handler(ctx):
                 except AIError:
                     server = None
                 return self._send(200, {
-                    "app": "docrag", "version": VERSION,
+                    "app": "docrag", "version": VERSION, "lang": get_lang(),
                     "systems": [{"id": k, "label": v} for k, v in cfg["systems"].items()],
                     "server": server, "setup_done": bool(cfg["general"].get("setup_done")),
                     "index_count": ctx.col.count()})
+            if parts == ["api", "i18n"]:
+                return self._send(200, {"lang": get_lang(), "catalog": catalog(get_lang())})
             if parts == ["api", "ping"]:
                 return self._send(200, {"ok": True})
             if parts == ["api", "settings"]:
@@ -2288,15 +2299,15 @@ def make_handler(ctx):
             if len(parts) == 3 and parts[:2] == ["api", "chats"]:
                 chat = ctx.store.get(parts[2])
                 if not chat:
-                    return self._send(404, {"error": "niet gevonden"})
+                    return self._send(404, {"error": tr("niet gevonden")})
                 info = {k: v for k, v in chat.items() if k != "messages"}
                 return self._send(200, {"chat": info, "messages": chat["messages"]})
             if parts == ["api", "doc"]:
                 path = resolve_key(cfg, (qs.get("key") or [""])[0])
                 if not path:
-                    return self._send(404, {"error": "bronbestand staat niet op deze machine"})
+                    return self._send(404, {"error": tr("bronbestand staat niet op deze machine")})
                 return self._send(200, read_doc(path), "text/plain; charset=utf-8")
-            self._send(404, {"error": "niet gevonden"})
+            self._send(404, {"error": tr("niet gevonden")})
 
         # ---------- POST ----------
         def do_POST(self):
@@ -2321,11 +2332,11 @@ def make_handler(ctx):
                     return
             if parts == ["api", "settings"]:
                 if not isinstance(body, dict):
-                    return self._send(400, {"error": "ongeldige gegevens"})
+                    return self._send(400, {"error": tr("ongeldige gegevens")})
                 try:
                     apply_settings(ctx, body)
                 except (OSError, ValueError) as e:
-                    return self._send(500, {"error": f"Opslaan mislukt: {e}"})
+                    return self._send(500, {"error": tr("Opslaan mislukt: {e}", e=e)})
                 return self._send(200, public_settings(ctx))
             if parts == ["api", "test-server"]:
                 server = server_from_body(ctx, body or {})
@@ -2356,19 +2367,19 @@ def make_handler(ctx):
             if parts == ["api", "memory", "free"]:
                 freed = free_memory(ctx.cfg, everything=bool((body or {}).get("all")))
                 return self._send(200, {"freed": freed, "servers": memory_status(ctx.cfg)})
-            self._send(404, {"error": "niet gevonden"})
+            self._send(404, {"error": tr("niet gevonden")})
 
         def _sources(self, action, body):
             try:
                 if action == "discover":
                     url = str(body.get("url", "")).strip()
                     if not url:
-                        return self._send(400, {"error": "Vul een link in."})
+                        return self._send(400, {"error": tr("Vul een link in.")})
                     return self._start_job({"kind": "discover", "url": url})
                 raw = json.loads(json.dumps(ctx.cfg["_raw"]))
                 if action in ("add", "delete", "max-pages") and sync_role(ctx.cfg) == "reader":
-                    return self._send(409, {"error": "Deze computer haalt de index uit een gedeelde map. "
-                                                     "Bronnen toevoegen of verwijderen doe je op de computer die indexeert."})
+                    return self._send(409, {"error": tr("Deze computer haalt de index uit een gedeelde map. "
+                                                     "Bronnen toevoegen of verwijderen doe je op de computer die indexeert.")})
                 if action == "add":
                     taken = {s["name"] for _, s in configured_sources(ctx.cfg)}
                     kind, entry = source_entry(body, taken)
@@ -2383,13 +2394,13 @@ def make_handler(ctx):
                         off.discard(name) if on else off.add(name)
                         raw["sync"]["disabled_sources"] = sorted(off)
                     elif not raw_set_enabled(raw, name, on):
-                        return self._send(404, {"error": "bron niet gevonden"})
+                        return self._send(404, {"error": tr("bron niet gevonden")})
                     ctx.reload(raw)
                     return self._send(200, public_settings(ctx))
                 if action == "delete":
                     name = str(body.get("name"))
                     if ctx.job.snapshot()["running"]:
-                        return self._send(409, {"error": "Wacht tot de lopende taak klaar is."})
+                        return self._send(409, {"error": tr("Wacht tot de lopende taak klaar is.")})
                     raw_remove_source(raw, name)
                     ctx.reload(raw)
                     purge_source_data(ctx.cfg, name, ctx.col)
@@ -2402,28 +2413,28 @@ def make_handler(ctx):
                     return self._send(200, public_settings(ctx))
             except (ValueError, OSError) as e:
                 return self._send(400, {"error": str(e)})
-            return self._send(404, {"error": "niet gevonden"})
+            return self._send(404, {"error": tr("niet gevonden")})
 
         def _start_job(self, body, reply=True):
             kind = body.get("kind")
             cfg = ctx.cfg
             if kind in ("update", "index", "rebuild", "source") and sync_role(cfg) == "reader":
-                msg = "Deze computer haalt de index uit een gedeelde map en indexeert niet zelf."
+                msg = tr("Deze computer haalt de index uit een gedeelde map en indexeert niet zelf.")
                 return self._send(409, {"error": msg}) if reply else None
             if kind == "sync":
                 if sync_role(cfg) != "reader":
-                    return self._send(400, {"error": "Alleen voor een computer die de index ophaalt."})
-                fn, title = ctx.sync_job, "Index ophalen uit gedeelde map"
+                    return self._send(400, {"error": tr("Alleen voor een computer die de index ophaalt.")})
+                fn, title = ctx.sync_job, tr("Index ophalen uit gedeelde map")
             elif kind == "publish":
                 def fn(job):
                     publish_snapshot(ctx.cfg, job.log)
-                title = "Index delen"
+                title = tr("Index delen")
             elif kind == "discover":
                 url = body["url"]
 
                 def fn(job):
                     import docrag_web
-                    job.log(f"Documentatie zoeken vanaf {url}")
+                    job.log(tr("Documentatie zoeken vanaf {url}", url=url))
                     try:
                         cands = docrag_web.discover(url, log=job.log, stop=job.stop)
                     except docrag_web.WebError as e:
@@ -2432,9 +2443,9 @@ def make_handler(ctx):
                         c["name"] = docrag_web.suggest_name(c)
                         c.pop("preview", None) if c.get("text_len", 0) < 50 else None
                     job.set_result({"candidates": cands})
-                    job.log(f"Klaar: {len(cands)} mogelijke bron(nen) gevonden." if cands else
-                            "Geen documentatie gevonden. Probeer de link van de documentatiesite of de git-repo zelf.")
-                title = "Documentatie zoeken"
+                    job.log(tr("Klaar: {len_cands} mogelijke bron(nen) gevonden.", len_cands=len(cands)) if cands else
+                            tr("Geen documentatie gevonden. Probeer de link van de documentatiesite of de git-repo zelf."))
+                title = tr("Documentatie zoeken")
             elif kind == "source":
                 name = body.get("name")
 
@@ -2443,13 +2454,13 @@ def make_handler(ctx):
                               progress=lambda n, t: job.set_progress(n / t if t else None, f"{n} pagina's"),
                               stop=job.stop)
                     job.log("")
-                    job.set_progress(None, "indexeren")
+                    job.set_progress(None, tr("indexeren"))
                     ctx.col = cmd_index(ctx.cfg, col=ctx.col, log=job.log,
-                                        progress=lambda f, s: job.set_progress(f, "indexeren: " + s),
+                                        progress=lambda f, s: job.set_progress(f, tr("indexeren: ") + s),
                                         stop=job.stop, on_collection=lambda c: setattr(ctx, "col", c))
                     if not job.stop.is_set():
                         maybe_publish(ctx.cfg, job.log)
-                title = f"Bron {name} ophalen en indexeren"
+                title = tr("Bron {name} ophalen en indexeren", name=name)
             elif kind in ("update", "index", "rebuild"):
                 def fn(job):
                     if kind == "update":
@@ -2460,16 +2471,16 @@ def make_handler(ctx):
                                         stop=job.stop, on_collection=lambda c: setattr(ctx, "col", c))
                     if not job.stop.is_set():
                         maybe_publish(ctx.cfg, job.log)
-                title = {"update": "Documentatie ophalen en indexeren", "index": "Indexeren",
-                         "rebuild": "Index opnieuw opbouwen"}[kind]
+                title = {"update": tr("Documentatie ophalen en indexeren"), "index": tr("Indexeren"),
+                         "rebuild": tr("Index opnieuw opbouwen")}[kind]
             elif kind == "pull-model":
                 server = next((s for s in cfg["servers"] if s["name"] == body.get("server")), None)
                 model = str(body.get("model") or "").strip()
                 if not server or not model:
-                    return self._send(400, {"error": "server of model ontbreekt"})
+                    return self._send(400, {"error": tr("server of model ontbreekt")})
 
                 def fn(job):
-                    job.log(f"Model {model} downloaden op {server['name']}...")
+                    job.log(tr("Model {model} downloaden op {server_name}...", model=model, server_name=server['name']))
                     last = [""]
 
                     def prog(status, frac):
@@ -2479,12 +2490,12 @@ def make_handler(ctx):
                         last[0] = status
                     pull_model(server, model, prog)
                     job.set_progress(1)
-                    job.log("Klaar.")
-                title = f"Model {model} downloaden"
+                    job.log(tr("Klaar."))
+                title = tr("Model {model} downloaden", model=model)
             else:
-                return self._send(400, {"error": "onbekende taak"})
+                return self._send(400, {"error": tr("onbekende taak")})
             if not ctx.job.start(kind, title, fn):
-                return self._send(409, {"error": "Er loopt al een taak."}) if reply else None
+                return self._send(409, {"error": tr("Er loopt al een taak.")}) if reply else None
             return self._send(200, ctx.job.snapshot()) if reply else None
 
         # ---------- PATCH / DELETE ----------
@@ -2499,14 +2510,14 @@ def make_handler(ctx):
                     body["title"] = str(body["title"])[:200]
                 ctx.store.update(parts[2], **body)
                 return self._send(200, {"ok": True})
-            self._send(404, {"error": "niet gevonden"})
+            self._send(404, {"error": tr("niet gevonden")})
 
         def do_DELETE(self):
             parts, _ = self._route()
             if len(parts) == 3 and parts[:2] == ["api", "chats"]:
                 ctx.store.delete(parts[2])
                 return self._send(200, {"ok": True})
-            self._send(404, {"error": "niet gevonden"})
+            self._send(404, {"error": tr("niet gevonden")})
 
         # ---------- vraag beantwoorden ----------
         def _ask(self, chat_id, body):
@@ -2514,7 +2525,7 @@ def make_handler(ctx):
             chat = store.get(chat_id)
             question = (body.get("question") or "").strip()
             if not chat or not question:
-                return self._send(400, {"error": "chat of vraag ontbreekt"})
+                return self._send(400, {"error": tr("chat of vraag ontbreekt")})
             system = body.get("system", chat.get("system")) or None
             if system and system not in cfg["systems"]:
                 system = None
@@ -2541,15 +2552,15 @@ def make_handler(ctx):
                 if ctx.col.count() == 0:
                     snap = ctx.job.snapshot()
                     if snap["running"] and snap["kind"] == "rebuild":
-                        raise AIError("De index wordt opnieuw opgebouwd en is nog leeg. Probeer het over een paar minuten opnieuw.")
-                    raise AIError("De index is nog leeg. Open Instellingen en kies 'Documentatie ophalen en indexeren'.")
+                        raise AIError(tr("De index wordt opnieuw opgebouwd en is nog leeg. Probeer het over een paar minuten opnieuw."))
+                    raise AIError(tr("De index is nog leeg. Open Instellingen en kies 'Documentatie ophalen en indexeren'."))
                 prev = [m["content"] for m in history if m["role"] == "user"][-1:]
                 with ctx.query_lock:
                     hits = retrieve(cfg, ctx.col, "\n".join(prev + [question]), system)
                 sources = source_info(hits)
                 emit({"type": "sources", "sources": sources})
                 if not hits:
-                    answer = "Ik vond niets in de documentatie voor dit systeem."
+                    answer = tr("Ik vond niets in de documentatie voor dit systeem.")
                     emit({"type": "token", "text": answer})
                 else:
                     label = cfg["systems"].get(system) if system else None
@@ -2574,7 +2585,7 @@ def make_handler(ctx):
                 if not client_gone:
                     emit({"type": "done"})
             except AIError as e:
-                answer = answer or f"Fout: {e}"
+                answer = answer or tr("Fout: {e}", e=e)
                 try:
                     emit({"type": "error", "message": str(e)})
                 except OSError:
@@ -2582,15 +2593,15 @@ def make_handler(ctx):
             except (BrokenPipeError, ConnectionResetError):
                 pass
             except Exception as e:   # noqa: BLE001 - nooit een vraag zonder melding laten hangen
-                msg = f"Onverwachte fout: {e.__class__.__name__}: {e}"
+                msg = tr("Onverwachte fout: {e___class_____name}: {e}", e___class_____name=e.__class__.__name__, e=e)
                 if "does not exist" in str(e):
-                    msg = "De index wordt op dit moment opnieuw opgebouwd. Probeer het zo nog eens."
+                    msg = tr("De index wordt op dit moment opnieuw opgebouwd. Probeer het zo nog eens.")
                 try:
                     emit({"type": "error", "message": msg})
                 except OSError:
                     pass
             if answer or thinking:
-                store.add_message(chat_id, "assistant", answer or "(alleen nagedacht, geen antwoord)", sources, model,
+                store.add_message(chat_id, "assistant", answer or tr("(alleen nagedacht, geen antwoord)"), sources, model,
                                   thinking=thinking or None)
 
     return Handler
@@ -2599,7 +2610,7 @@ def make_handler(ctx):
 def build_server(cfg, host, port, app_mode=False):
     html_path = HERE / "docrag.html"
     if not html_path.exists():
-        sys.exit(f"{html_path} ontbreekt (moet naast docrag.py staan).")
+        sys.exit(tr("{html_path} ontbreekt (moet naast docrag.py staan).", html_path=html_path))
     ctx = Ctx(cfg, html_path.read_text("utf-8"), app_mode)
     srv = ThreadingHTTPServer((host, port), make_handler(ctx))
     srv.daemon_threads = True
@@ -2609,9 +2620,9 @@ def build_server(cfg, host, port, app_mode=False):
 def cmd_serve(cfg, host, port):
     srv, ctx = build_server(cfg, host, port)
     if ctx.col.count() == 0:
-        print("Let op: de index is leeg. Open de webinterface en ga naar Instellingen.")
-    print(f"docrag {VERSION} draait op http://{host}:{port}  (Ctrl+C om te stoppen)")
-    print(f"Config: {cfg['_path']}\nChats in: {cfg['chats']['dir']}")
+        print(tr("Let op: de index is leeg. Open de webinterface en ga naar Instellingen."))
+    print(tr("docrag {VERSION} draait op http://{host}:{port}  (Ctrl+C om te stoppen)", VERSION=VERSION, host=host, port=port))
+    print(tr("Config: {cfg__path}\nChats in: {cfg_chats_dir}", cfg__path=cfg['_path'], cfg_chats_dir=cfg['chats']['dir']))
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -2712,7 +2723,7 @@ def open_window(url, data_dir):
         webview.start(enable_context_menu, win, private_mode=False, storage_path=str(data_dir / "webview"))
         return True
     except Exception as e:   # noqa: BLE001 - geen pywebview of geen GTK: browser gebruiken
-        print(f"Eigen venster niet beschikbaar ({e.__class__.__name__}); browser in app-modus gebruiken.")
+        print(tr("Eigen venster niet beschikbaar ({e___class_____name}); browser in app-modus gebruiken.", e___class_____name=e.__class__.__name__))
     for exe in ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable",
                 "brave-browser", "microsoft-edge", "vivaldi"):
         path = shutil.which(exe)
@@ -2723,7 +2734,7 @@ def open_window(url, data_dir):
     if shutil.which("xdg-open"):
         subprocess.Popen(["xdg-open", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
-        print(f"Open in je browser: {url}")
+        print(tr("Open in je browser: {url}", url=url))
     return False
 
 
@@ -2756,47 +2767,67 @@ def cmd_app(cfg, port):
 # Start
 # =====================================================================
 
+def _early_language():
+    """Taal voor de terminal bepalen voordat de opdracht is ingelezen (voor --help)."""
+    path = None
+    if "-c" in sys.argv[:-1]:
+        path = sys.argv[sys.argv.index("-c") + 1]
+    elif "--config" in sys.argv[:-1]:
+        path = sys.argv[sys.argv.index("--config") + 1]
+    else:
+        env = os.environ.get("DOCRAG_CONFIG")
+        for p in ([Path(env)] if env else []) + [USER_CONFIG, SYSTEM_CONFIG, HERE / "sources.toml"]:
+            if p.exists():
+                path = p
+                break
+    try:
+        set_lang(read_raw(path).get("general", {}).get("language", "") if path else "")
+    except (OSError, ValueError):
+        set_lang("")
+
+
 def main():
-    ap = argparse.ArgumentParser(prog="docrag", description="Offline vraagbaak over Linux-documentatie")
-    ap.add_argument("-c", "--config", type=Path, help="pad naar sources.toml")
+    _early_language()
+    ap = argparse.ArgumentParser(prog="docrag", description=tr("Offline vraagbaak over Linux-documentatie"))
+    ap.add_argument("-c", "--config", type=Path, help=tr("pad naar sources.toml"))
     ap.add_argument("--version", action="version", version=f"docrag {VERSION}")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    apl = sub.add_parser("app", help="app-venster openen")
+    apl = sub.add_parser("app", help=tr("app-venster openen"))
     apl.add_argument("--port", type=int, default=8484)
     sub.add_parser("fetch")
     ix = sub.add_parser("index")
-    ix.add_argument("--rebuild", action="store_true", help="index helemaal opnieuw opbouwen")
+    ix.add_argument("--rebuild", action="store_true", help=tr("index helemaal opnieuw opbouwen"))
     sub.add_parser("update")
     pl = sub.add_parser("pull-index")
-    pl.add_argument("--from", dest="host", help="ssh-naam van de machine met de index")
-    pl.add_argument("--force", action="store_true", help="ook als docrag draait")
+    pl.add_argument("--from", dest="host", help=tr("ssh-naam van de machine met de index"))
+    pl.add_argument("--force", action="store_true", help=tr("ook als docrag draait"))
     ask = sub.add_parser("ask")
     ask.add_argument("question", nargs="*")
     ask.add_argument("--system", help="debian, ubuntu, fedora, nixos")
-    ask.add_argument("-s", "--source", help="alleen zoeken in één bron, bv. nixpkgs of man")
-    ask.add_argument("--context", action="store_true", help="toon de gevonden stukken")
+    ask.add_argument("-s", "--source", help=tr("alleen zoeken in één bron, bv. nixpkgs of man"))
+    ask.add_argument("--context", action="store_true", help=tr("toon de gevonden stukken"))
     sv = sub.add_parser("serve")
-    sv.add_argument("--host", default="127.0.0.1", help="0.0.0.0 voor bereik in je netwerk")
+    sv.add_argument("--host", default="127.0.0.1", help=tr("0.0.0.0 voor bereik in je netwerk"))
     sv.add_argument("--port", type=int, default=8484)
     ex = sub.add_parser("export-chats")
     ex.add_argument("-o", "--output", type=Path)
-    ex.add_argument("--markdown", action="store_true", help="leesbare Markdown-bestanden in een zip")
+    ex.add_argument("--markdown", action="store_true", help=tr("leesbare Markdown-bestanden in een zip"))
     im = sub.add_parser("import-chats")
     im.add_argument("file", type=Path)
     sub.add_parser("stats")
-    sub.add_parser("init", help="eigen config aanmaken in ~/.config/docrag")
-    asrc = sub.add_parser("add-source", help="documentatie zoeken vanaf een link en als bron toevoegen")
+    sub.add_parser("init", help=tr("eigen config aanmaken in ~/.config/docrag"))
+    asrc = sub.add_parser("add-source", help=tr("documentatie zoeken vanaf een link en als bron toevoegen"))
     asrc.add_argument("url")
     asrc.add_argument("--name")
-    asrc.add_argument("--pick", type=int, help="nummer van de kandidaat (anders wordt het gevraagd)")
-    asrc.add_argument("--system", action="append", default=[], help="debian/ubuntu/fedora/nixos (mag vaker)")
+    asrc.add_argument("--pick", type=int, help=tr("nummer van de kandidaat (anders wordt het gevraagd)"))
+    asrc.add_argument("--system", action="append", default=[], help=tr("debian/ubuntu/fedora/nixos (mag vaker)"))
     asrc.add_argument("--max-pages", type=int, default=2000)
-    asrc.add_argument("-y", "--yes", action="store_true", help="aanbevolen kandidaat zonder vragen")
-    sub.add_parser("publish", help="index als kopie in de gedeelde map zetten")
-    mem = sub.add_parser("memory", help="welke modellen staan in het videogeheugen; --free om vrij te geven")
-    mem.add_argument("--free", action="store_true", help="modellen van docrag vrijgeven")
-    mem.add_argument("--all", action="store_true", help="met --free: alle modellen vrijgeven")
-    sy = sub.add_parser("sync", help="index ophalen (uit gedeelde map, of via ssh)")
+    asrc.add_argument("-y", "--yes", action="store_true", help=tr("aanbevolen kandidaat zonder vragen"))
+    sub.add_parser("publish", help=tr("index als kopie in de gedeelde map zetten"))
+    mem = sub.add_parser("memory", help=tr("welke modellen staan in het videogeheugen; --free om vrij te geven"))
+    mem.add_argument("--free", action="store_true", help=tr("modellen van docrag vrijgeven"))
+    mem.add_argument("--all", action="store_true", help=tr("met --free: alle modellen vrijgeven"))
+    sy = sub.add_parser("sync", help=tr("index ophalen (uit gedeelde map, of via ssh)"))
     sy.add_argument("--force", action="store_true")
     a = ap.parse_args()
 
@@ -2808,7 +2839,7 @@ def main():
         if a.cmd == "app":
             cmd_app(cfg, a.port)
         elif a.cmd in ("fetch", "index", "update", "add-source") and sync_role(cfg) == "reader":
-            sys.exit(f"Deze computer haalt de index uit {share_dir(cfg)}. Gebruik: docrag sync")
+            sys.exit(tr("Deze computer haalt de index uit {share_dir_cfg}. Gebruik: docrag sync", share_dir_cfg=share_dir(cfg)))
         elif a.cmd == "fetch":
             cmd_fetch(cfg)
         elif a.cmd == "index":
@@ -2821,14 +2852,14 @@ def main():
         elif a.cmd == "memory":
             if a.free:
                 freed = free_memory(cfg, everything=a.all)
-                print("Vrijgegeven: " + (", ".join(freed) if freed else "niets (er stond niets van docrag in het geheugen)"))
+                print(tr("Vrijgegeven: ") + (", ".join(freed) if freed else tr("niets (er stond niets van docrag in het geheugen)")))
             for item in memory_status(cfg):
-                print(f"{item['server']} ({item['url']}):" + (f" niet bereikbaar ({item['error']})" if item["error"] else ""))
+                print(f"{item['server']} ({item['url']}):" + (tr(" niet bereikbaar ({item_error})", item_error=item['error']) if item["error"] else ""))
                 for m in item["models"]:
-                    gpu = f"{m['size_vram'] / 1073741824:.1f} GB op GPU" if m["size_vram"] else "op CPU"
-                    print(f"  {m['name']}: {m['size'] / 1073741824:.1f} GB, {gpu}" + ("  (docrag)" if m["docrag"] else ""))
+                    gpu = tr("{m_size_vram_10737418:.1f} GB op GPU", m_size_vram_10737418=m['size_vram'] / 1073741824) if m["size_vram"] else tr("op CPU")
+                    print(tr("  {m_name}: {m_size_1073741824:.1f} GB, {gpu}", m_name=m['name'], m_size_1073741824=m['size'] / 1073741824, gpu=gpu) + ("  (docrag)" if m["docrag"] else ""))
                 if not item["error"] and not item["models"]:
-                    print("  geen modellen in het geheugen")
+                    print(tr("  geen modellen in het geheugen"))
         elif a.cmd == "publish":
             try:
                 publish_snapshot(cfg)
@@ -2843,7 +2874,7 @@ def main():
             elif sync_role(cfg) == "ssh":
                 cmd_pull_index(cfg, None, a.force)
             else:
-                print("Deze computer maakt zelf de index. Gebruik 'docrag update' (en 'docrag publish' om te delen).")
+                print(tr("Deze computer maakt zelf de index. Gebruik 'docrag update' (en 'docrag publish' om te delen)."))
         elif a.cmd == "pull-index":
             cmd_pull_index(cfg, a.host, a.force)
         elif a.cmd == "ask":

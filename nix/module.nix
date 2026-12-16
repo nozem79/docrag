@@ -1,12 +1,12 @@
-# NixOS-module voor docrag.
+# NixOS module for docrag.
 #
 #   programs.docrag.enable = true;
 #
-# Installeert docrag (met menu-item en icoon). De rest is optioneel en draait per gebruiker
-# (systemd --user), net als bij het deb/rpm-pakket:
-#   programs.docrag.web.enable    webinterface altijd aan op http://127.0.0.1:8484
-#   programs.docrag.update.enable desktop ("maker"): wekelijks documentatie ophalen en indexeren
-#   programs.docrag.pull.enable   laptop ("reader"): wekelijks de index uit de gedeelde map ophalen
+# Installs docrag (with menu entry and icon). The rest is optional and runs per user
+# (systemd --user), just like with the deb/rpm package:
+#   programs.docrag.web.enable    web interface always on at http://127.0.0.1:8484
+#   programs.docrag.update.enable desktop ("maker"): fetch and index documentation weekly
+#   programs.docrag.pull.enable   laptop ("reader"): fetch the index from the shared folder weekly
 { config, lib, pkgs, ... }:
 
 let
@@ -16,32 +16,32 @@ let
 in
 {
   options.programs.docrag = {
-    enable = lib.mkEnableOption "docrag, offline vraagbaak over Linux-documentatie";
+    enable = lib.mkEnableOption "docrag, offline help desk for Linux documentation";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = pkgs.callPackage ./package.nix { };
       defaultText = lib.literalExpression "pkgs.callPackage ./package.nix { }";
-      description = "Het docrag-pakket.";
+      description = "The docrag package.";
     };
 
-    web.enable = lib.mkEnableOption "de webinterface als gebruikersdienst (http://127.0.0.1:8484)";
+    web.enable = lib.mkEnableOption "the web interface as a user service (http://127.0.0.1:8484)";
 
     update = {
-      enable = lib.mkEnableOption "wekelijks documentatie ophalen en indexeren (voor de computer met rol maker)";
+      enable = lib.mkEnableOption "fetching and indexing documentation weekly (for the computer with role maker)";
       schedule = lib.mkOption {
         type = lib.types.str;
         default = "Mon 03:17";
-        description = "Wanneer (systemd OnCalendar).";
+        description = "When (systemd OnCalendar).";
       };
     };
 
     pull = {
-      enable = lib.mkEnableOption "wekelijks de index ophalen (voor een computer met rol reader of ssh)";
+      enable = lib.mkEnableOption "fetching the index weekly (for a computer with role reader or ssh)";
       schedule = lib.mkOption {
         type = lib.types.str;
         default = "Tue 12:17";
-        description = "Wanneer (systemd OnCalendar).";
+        description = "When (systemd OnCalendar).";
       };
     };
   };
@@ -49,11 +49,11 @@ in
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];
 
-    # manpages van het systeem beschikbaar houden, zodat docrag ze kan indexeren
+    # keep the system's manpages available, so docrag can index them
     documentation.man.enable = lib.mkDefault true;
 
     systemd.user.services.docrag-web = lib.mkIf cfg.web.enable {
-      description = "docrag webinterface (http://127.0.0.1:8484)";
+      description = "docrag web interface (http://127.0.0.1:8484)";
       after = [ "network-online.target" ];
       wantedBy = [ "default.target" ];
       serviceConfig = {
@@ -64,7 +64,7 @@ in
     };
 
     systemd.user.services.docrag-update = lib.mkIf cfg.update.enable {
-      description = "docrag documentatie ophalen en indexeren";
+      description = "docrag fetch and index documentation";
       after = [ "network-online.target" ];
       serviceConfig = {
         Type = "oneshot";
@@ -73,7 +73,7 @@ in
       };
     };
     systemd.user.timers.docrag-update = lib.mkIf cfg.update.enable {
-      description = "docrag wekelijks bijwerken";
+      description = "docrag weekly update";
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnCalendar = cfg.update.schedule;
@@ -83,7 +83,7 @@ in
     };
 
     systemd.user.services.docrag-pull = lib.mkIf cfg.pull.enable {
-      description = "docrag index ophalen (uit gedeelde map of via ssh)";
+      description = "docrag fetch index (from shared folder or via ssh)";
       after = [ "network-online.target" ];
       serviceConfig = {
         Type = "oneshot";
@@ -92,7 +92,7 @@ in
       };
     };
     systemd.user.timers.docrag-pull = lib.mkIf cfg.pull.enable {
-      description = "docrag index wekelijks ophalen";
+      description = "docrag fetch index weekly";
       wantedBy = [ "timers.target" ];
       timerConfig = {
         OnCalendar = cfg.pull.schedule;

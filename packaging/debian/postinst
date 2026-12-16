@@ -3,13 +3,13 @@ set -e
 if [ "$1" = "configure" ]; then
     V=/var/lib/docrag/venv
     if [ -x "$V/bin/python" ] && "$V/bin/python" -c "import chromadb" 2>/dev/null; then
-        # Bestaande omgeving: alleen ontbrekende pakketten bijinstalleren (bijv. na een upgrade)
+        # Existing environment: only install missing packages (e.g. after an upgrade)
         "$V/bin/python" -c "import bs4, webview, lxml" 2>/dev/null || \
             "$V/bin/pip" install --quiet --disable-pip-version-check -r /usr/share/docrag/requirements.txt || \
-            echo "docrag: draai later 'sudo docrag-setup' als er internet is." >&2
+            echo "docrag: run 'sudo docrag-setup' later when there is internet." >&2
     else
-        docrag-setup || echo "docrag: draai later 'sudo docrag-setup' als er internet is." >&2
+        docrag-setup || echo "docrag: run 'sudo docrag-setup' later when there is internet." >&2
     fi
-    echo "docrag: geïnstalleerd. Volgende stappen: zie /usr/share/doc/docrag/README.md"
+    echo "docrag: installed. Next steps: see /usr/share/doc/docrag/README.md"
 fi
 exit 0

@@ -11,6 +11,8 @@ Twee delen:
 
 import gzip
 from collections import deque
+
+from docrag_i18n import tr
 import json
 import os
 import re
@@ -102,7 +104,7 @@ class Fetcher:
         if self.stop and self.stop.is_set():
             raise WebError("gestopt")
         if check_robots and not self.allowed(url):
-            raise WebError("niet toegestaan door robots.txt")
+            raise WebError(tr("niet toegestaan door robots.txt"))
         self._wait(urllib.parse.urlsplit(url).netloc)
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip",
                                                    "Accept": "text/html,text/markdown,text/plain,*/*;q=0.5",
@@ -136,7 +138,7 @@ def _soup(html):
     try:
         from bs4 import BeautifulSoup
     except ImportError:
-        raise WebError("beautifulsoup4 ontbreekt (pip install beautifulsoup4, of: sudo docrag-setup)")
+        raise WebError(tr("beautifulsoup4 ontbreekt (pip install beautifulsoup4, of: sudo docrag-setup)"))
     return BeautifulSoup(html, PARSER)
 
 
@@ -393,23 +395,23 @@ def crawl_site(src, out_dir, log=print, progress=None, stop=None):
             if status == 200:
                 for u, _ in parse_llms(body.decode("utf-8", "replace"), final):
                     add(u)
-                log(f"  llms.txt: {len(queue)} pagina's")
+                log(tr("  llms.txt: {len_queue} pagina's", len_queue=len(queue)))
         except WebError as e:
-            log(f"  llms.txt niet gelezen: {e}")
+            log(tr("  llms.txt niet gelezen: {e}", e=e))
     if method == "sitemap" or (method == "llms" and not queue):
         base = "{0.scheme}://{0.netloc}".format(urllib.parse.urlsplit(start))
         maps = src.get("sitemaps") or f.sitemaps_from_robots(base) or [base + "/sitemap.xml"]
         for sm in maps:
             for u in read_sitemap(f, sm):
                 add(u)
-        log(f"  sitemap: {len(queue)} pagina's binnen {', '.join(prefixes)}")
+        log(tr("  sitemap: {len_queue} pagina's binnen {join_prefixes}", len_queue=len(queue), join_prefixes=', '.join(prefixes)))
     add(start)
     follow_links = method == "crawl" or len(queue) < 5
 
     saved, new_known, failed, n = 0, {}, 0, 0
     while queue and saved < max_pages:
         if stop and stop.is_set():
-            log("  gestopt")
+            log(tr("  gestopt"))
             break
         url = queue.popleft()
         n += 1
@@ -459,7 +461,7 @@ def crawl_site(src, out_dir, log=print, progress=None, stop=None):
         if progress:
             progress(saved, min(max_pages, max(len(queue) + saved, 1)))
         if saved and saved % 50 == 0:
-            log(f"  {saved} pagina's opgehaald ({len(queue)} nog in de rij)")
+            log(tr("  {saved} pagina's opgehaald ({len_queue} nog in de rij)", saved=saved, len_queue=len(queue)))
 
     complete = not queue and not (stop and stop.is_set())
     if complete:
@@ -473,8 +475,8 @@ def crawl_site(src, out_dir, log=print, progress=None, stop=None):
             new_known.setdefault(url, v)
     state_file.write_text(json.dumps(new_known))
     if saved >= max_pages and queue:
-        log(f"  maximum van {max_pages} pagina's bereikt (verhoog max_pages om meer op te halen)")
-    log(f"  klaar: {saved} pagina's bewaard, {failed} mislukt")
+        log(tr("  maximum van {max_pages} pagina's bereikt (verhoog max_pages om meer op te halen)", max_pages=max_pages))
+    log(tr("  klaar: {saved} pagina's bewaard, {failed} mislukt", saved=saved, failed=failed))
     return saved
 
 
@@ -526,11 +528,11 @@ def analyze_git(url, prefer_path=None, log=print, timeout=180):
                             url, str(tmp / "r")], capture_output=True, text=True, timeout=timeout,
                            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
         if r.returncode != 0:
-            raise WebError(f"git-repo niet bereikbaar: {r.stderr.strip()[-200:]}")
+            raise WebError(tr("git-repo niet bereikbaar: {r_stderr_strip_200}", r_stderr_strip_200=r.stderr.strip()[-200:]))
         files = subprocess.run(["git", "-C", str(tmp / "r"), "ls-tree", "-r", "--name-only", "HEAD"],
                                capture_output=True, text=True, timeout=60).stdout.splitlines()
     except subprocess.TimeoutExpired:
-        raise WebError("git-repo te groot of te traag")
+        raise WebError(tr("git-repo te groot of te traag"))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     docs = [f for f in files if f.lower().endswith(DOC_EXTS)]
@@ -637,13 +639,13 @@ def _probe_site(f, url, log):
         cand["pages"] = None
         cand["links_on_start"] = len(inside)
     if len(md) < MIN_TEXT and len(inside) < 3 and cand["method"] == "crawl":
-        cand["warnings"].append("Deze pagina toont bijna geen tekst. Waarschijnlijk wordt de inhoud met "
-                                "JavaScript geladen; kies dan liever de git-repo.")
+        cand["warnings"].append(tr("Deze pagina toont bijna geen tekst. Waarschijnlijk wordt de inhoud met "
+                                "JavaScript geladen; kies dan liever de git-repo."))
     other_lang = lang_of(urllib.parse.urlsplit(final).path)
     if other_lang and other_lang not in ("en",):
-        cand["warnings"].append(f"Deze documentatie is in taal '{other_lang}'.")
+        cand["warnings"].append(tr("Deze documentatie is in taal '{other_lang}'.", other_lang=other_lang))
     if re.search(r"/v?\d+(\.\d+)+/", final) and not re.search(r"/(latest|stable|current)/", final):
-        cand["warnings"].append("Dit lijkt een oude of vaste versie. Kies indien mogelijk 'latest' of 'stable'.")
+        cand["warnings"].append(tr("Dit lijkt een oude of vaste versie. Kies indien mogelijk 'latest' of 'stable'."))
     return cand
 
 
@@ -659,16 +661,16 @@ def discover(url, log=print, stop=None):
         if repo in seen_repos:
             return
         seen_repos.add(repo)
-        log(f"Git-repo bekijken: {repo}")
+        log(tr("Git-repo bekijken: {repo}", repo=repo))
         try:
             info = analyze_git(repo, prefer, log)
         except WebError as e:
             log(f"  {e}")
             return
         if info["files"] < 3:
-            log("  weinig documentatiebestanden gevonden")
+            log(tr("  weinig documentatiebestanden gevonden"))
             return
-        where = ", ".join(p + "/" for p in info["paths"]) or "hele repo"
+        where = ", ".join(p + "/" for p in info["paths"]) or tr("hele repo")
         cands.append({"kind": "git", "url": repo + ".git" if not repo.endswith(".git") else repo,
                       "repo": repo, "paths": info["paths"], "pages": info["files"],
                       "title": f"{repo.split('://', 1)[1]} ({where})", "reason": reason,
@@ -679,32 +681,32 @@ def discover(url, log=print, stop=None):
         if key in seen_sites or (stop and stop.is_set()):
             return None
         seen_sites.add(key)
-        log(f"Bekijken: {site_url}")
+        log(tr("Bekijken: {site_url}", site_url=site_url))
         c = _probe_site(f, site_url, log)
         if not c:
-            log("  niet bruikbaar")
+            log(tr("  niet bruikbaar"))
             return None
         if c["prefixes"][0] in {x["prefixes"][0] for x in cands if x["kind"] == "web"}:
             return None
         c["score"], c["reason"] = score, reason
-        how = {"llms": "llms.txt", "sitemap": "sitemap", "crawl": "links volgen"}[c["method"]]
-        log(f"  {c['pages'] or '?'} pagina's via {how}")
+        how = {"llms": "llms.txt", "sitemap": "sitemap", "crawl": tr("links volgen")}[c["method"]]
+        log(tr("  {c_pages_or} pagina's via {how}", c_pages_or=c['pages'] or '?', how=how))
         cands.append(c)
         return c
 
     # 1. Is het zelf een git-repo?
     repo, path = git_repo_of(url)
     if repo:
-        add_git(repo, path, "link naar git-repo")
+        add_git(repo, path, tr("link naar git-repo"))
         return _finish(cands)
 
     # 2. De opgegeven pagina zelf en de links erop
     try:
         status, final, body, headers = f.get(url, timeout=20)
     except WebError as e:
-        raise WebError(f"Kan {url} niet openen: {e}")
+        raise WebError(tr("Kan {url} niet openen: {e}", url=url, e=e))
     if status != 200:
-        raise WebError(f"{url} gaf status {status}")
+        raise WebError(tr("{url} gaf status {status}", url=url, status=status))
     final = norm_url(final)
     home_host = _host(final)
     looks_docs = _score_link(final, "", home_host) >= 4
@@ -724,11 +726,11 @@ def discover(url, log=print, stop=None):
             key = default_prefix(u)
             if s > scored.get(key, (0, ""))[0]:
                 scored[key] = (s, u, t)
-    first = add_site(final, 8 if looks_docs else 2, "opgegeven pagina")
+    first = add_site(final, 8 if looks_docs else 2, tr("opgegeven pagina"))
 
     # 3. Beste doc-links van de pagina
     for key, (s, u, t) in sorted(scored.items(), key=lambda kv: -kv[1][0])[:5]:
-        add_site(u, s, f"link '{t}' op de pagina" if t else "link op de pagina")
+        add_site(u, s, tr("link '{t}' op de pagina", t=t) if t else tr("link op de pagina"))
 
     # 4. Vaste plekken proberen
     reg = _registered(home_host)
@@ -740,10 +742,10 @@ def discover(url, log=print, stop=None):
                       f"https://{reg}/documentation/", f"https://{reg}/manual/"):
             if len([c for c in cands if c["kind"] == "web"]) >= 6:
                 break
-            add_site(probe, 4, "vaste plek")
+            add_site(probe, 4, tr("vaste plek"))
     else:
         for path in ("/docs/", "/documentation/", "/manual/", "/wiki/"):
-            add_site(f"{scheme}://{home_host}{path}", 3, "vaste plek")
+            add_site(f"{scheme}://{home_host}{path}", 3, tr("vaste plek"))
 
     # De opgegeven pagina zelf alleen houden als die op documentatie lijkt, of als er niets beters is.
     if first and not looks_docs and any(c is not first and c["kind"] == "web" for c in cands):
@@ -752,9 +754,9 @@ def discover(url, log=print, stop=None):
     # 5. Git-repo's: via edit-links of via de pagina
     for c in list(cands):
         if c.get("edit_repo"):
-            add_git(c["edit_repo"], c.get("edit_path"), f"bron van {_host(c['start'])} ('edit this page')")
+            add_git(c["edit_repo"], c.get("edit_path"), tr("bron van {host_c_start} ('edit this page')", host_c_start=_host(c['start'])))
     for r, p in repos[:2]:
-        add_git(r, p, "git-repo gelinkt op de pagina")
+        add_git(r, p, tr("git-repo gelinkt op de pagina"))
     return _finish(cands)
 
 

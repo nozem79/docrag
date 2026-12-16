@@ -1,23 +1,26 @@
 # docrag
 
-Offline vraagbaak over Linux-documentatie: Debian, Ubuntu, Fedora en Nix/NixOS.
+Offline help desk for Linux documentation: Debian, Ubuntu, Fedora and Nix/NixOS.
 
-docrag haalt documentatie op (handleidingen, wiki's, manpages en websites die je zelf toevoegt),
-maakt daar een lokale zoekindex van en beantwoordt je vragen met een AI-model. Dat model draait
-op je eigen Ollama, of desgewenst op Ollama Cloud of een OpenAI-compatibele API. Bij elk antwoord
-zie je uit welke documentatie het komt.
+docrag fetches documentation (manuals, wikis, manpages and websites you add yourself),
+builds a local search index from it and answers your questions with an AI model. That model
+runs on your own Ollama, or on Ollama Cloud or an OpenAI-compatible API if you prefer.
+Every answer shows which documentation it is based on.
 
 ![docrag](docs/screenshot.png)
 
-- Eigen app-venster met een wizard voor de eerste start
-- Chatgeschiedenis, vastpinnen en filteren per systeem; export en import
-- Meerdere computers: de desktop maakt de index, laptops halen die op via een gedeelde map (bijvoorbeeld Nextcloud)
-- Documentatie van andere programma's toevoegen via een link; docrag zoekt zelf waar die staat
-- Zuinig met videogeheugen: modellen worden vrijgegeven als ze niet nodig zijn
+- Its own app window with a wizard for the first start
+- Chat history, pinning and filtering by system; export and import
+- Multiple computers: the desktop builds the index, laptops fetch it from a shared folder (for example Nextcloud)
+- Add documentation for other programs with a link; docrag finds out where it is
+- Careful with video memory: models are unloaded when they are not needed
+- English and Dutch (follows your desktop language, or choose in the settings)
 
-Nodig: [Ollama](https://ollama.com) op deze computer of in je netwerk (of een externe API).
+Requires: [Ollama](https://ollama.com) on this computer or on your network (or an external API).
 
-## Installeren
+Nederlands: zie de [handleiding](HANDLEIDING.md).
+
+## Installation
 
 ### Debian / Ubuntu / Linux Mint
 
@@ -28,16 +31,19 @@ Nodig: [Ollama](https://ollama.com) op deze computer of in je netwerk (of een ex
 
     sudo dnf install https://github.com/nozem79/docrag/releases/latest/download/docrag.noarch.rpm
 
-Bij deb en rpm wordt tijdens de installatie een Python-omgeving gemaakt in /var/lib/docrag/venv.
-Daarvoor is één keer internet nodig. Bijwerken naar een nieuwe versie: dezelfde commando's opnieuw.
+With deb and rpm, a Python environment is created in /var/lib/docrag/venv during installation.
+This needs internet once. To update to a new version, run the same commands again.
+
+For docrag's own app window you need GTK support for Python (`python3-gi` and
+`gir1.2-webkit2-4.1` on Debian/Ubuntu). Without it, `docrag app` opens in your browser instead.
 
 ### NixOS
 
-Eerst proberen, zonder iets te installeren:
+Try it first, without installing anything:
 
     nix run github:nozem79/docrag -- app
 
-Vast installeren met een flake (/etc/nixos/flake.nix):
+Install permanently with a flake (/etc/nixos/flake.nix):
 
 ```nix
 {
@@ -45,7 +51,7 @@ Vast installeren met een flake (/etc/nixos/flake.nix):
   inputs.docrag.url = "github:nozem79/docrag";
 
   outputs = { nixpkgs, docrag, ... }: {
-    nixosConfigurations.mijncomputer = nixpkgs.lib.nixosSystem {
+    nixosConfigurations.mycomputer = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [ ./configuration.nix docrag.nixosModules.default ];
     };
@@ -53,54 +59,61 @@ Vast installeren met een flake (/etc/nixos/flake.nix):
 }
 ```
 
-Of zonder flakes, in configuration.nix:
+Or without flakes, in configuration.nix:
 
 ```nix
 imports = [ "${builtins.fetchTarball "https://github.com/nozem79/docrag/archive/main.tar.gz"}/nix/module.nix" ];
 ```
 
-Daarna in configuration.nix:
+Then in configuration.nix:
 
 ```nix
-programs.docrag.enable = true;          # docrag met menu-item
-programs.docrag.web.enable = true;      # optioneel: webinterface altijd aan
-programs.docrag.update.enable = true;   # optioneel, desktop: wekelijks documentatie bijwerken
-programs.docrag.pull.enable = true;     # optioneel, laptop: wekelijks de index ophalen
-services.ollama.enable = true;          # als Ollama nog niet draait
+programs.docrag.enable = true;          # docrag with a menu entry
+programs.docrag.web.enable = true;      # optional: web interface always on
+programs.docrag.update.enable = true;   # optional, desktop: update the documentation weekly
+programs.docrag.pull.enable = true;     # optional, laptop: fetch the index weekly
+services.ollama.enable = true;          # if Ollama is not running yet
 ```
 
-En `sudo nixos-rebuild switch`. Bijwerken naar een nieuwe versie: bij een flake eerst
-`nix flake update docrag` in /etc/nixos, daarna opnieuw `sudo nixos-rebuild switch`.
+And `sudo nixos-rebuild switch`. To update to a new version: with a flake, first run
+`nix flake update docrag` in /etc/nixos, then `sudo nixos-rebuild switch` again.
 
-De flake gebruikt zijn eigen nixpkgs-unstable, zodat chromadb dezelfde versie heeft als in het
-deb/rpm-pakket. Daardoor kunnen NixOS en Debian/Fedora dezelfde gedeelde index gebruiken.
+The flake uses its own nixpkgs-unstable, so chromadb has the same version as in the deb/rpm
+package. That way NixOS and Debian/Fedora can use the same shared index.
 
-### Vanuit de broncode
+### From source
 
     git clone https://github.com/nozem79/docrag.git
     cd docrag
-    ./build.sh        # maakt dist/docrag_<versie>_all.deb en (met rpmbuild) de rpm
+    ./build.sh        # builds dist/docrag_<version>_all.deb and (with rpmbuild) the rpm
 
-## Gebruik
+## Usage
 
-Start docrag via het menu of met `docrag app`. De wizard helpt bij de eerste start:
-AI-server kiezen, zoekmodel (bge-m3), systemen, bronnen en de eerste index.
+Start docrag from the menu or with `docrag app`. The wizard helps on the first start:
+choose an AI server, the embedding model (bge-m3), systems, sources and the first index.
 
-Alles over instellingen, meerdere computers, de terminal en het toevoegen van documentatie
-staat in de [handleiding](HANDLEIDING.md).
+Everything about settings, multiple computers, the terminal and adding documentation is in
+the [manual](MANUAL.md).
 
-## Een nieuwe versie uitbrengen
+## Translations
 
-1. Zet het nieuwe versienummer in `VERSION` en in `src/docrag.py` (regel `VERSION = "..."`).
-2. Commit en push.
-3. Maak een tag en push die:
+All texts live in one catalogue, [src/i18n/en.json](src/i18n/en.json): Dutch text on the left,
+English on the right. Texts with `{name}` keep their placeholders. To add a language, copy
+en.json to for example `de.json`, translate the right-hand side and add the language to
+`LANGUAGES` in `src/docrag_i18n.py`.
 
-       git tag v1.6.2
-       git push origin v1.6.2
+## Releasing a new version
 
-GitHub bouwt dan automatisch het deb- en rpm-pakket, test de Nix-build en zet alles bij
+1. Put the new version number in `VERSION` and in `src/docrag.py` (line `VERSION = "..."`).
+2. Commit and push.
+3. Create a tag and push it:
+
+       git tag v1.7.0
+       git push origin v1.7.0
+
+GitHub then builds the deb and rpm packages, tests the Nix build and puts everything under
 [Releases](https://github.com/nozem79/docrag/releases).
 
-## Licentie
+## License
 
-GPL-3.0-or-later. Zie [LICENSE](LICENSE).
+GPL-3.0-or-later. See [LICENSE](LICENSE).

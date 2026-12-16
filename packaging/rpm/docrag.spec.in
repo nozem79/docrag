@@ -1,7 +1,7 @@
 Name:           docrag
 Version:        @VERSION@
 Release:        1%{?dist}
-Summary:        Offline vraagbaak over Linux-documentatie met Ollama
+Summary:        Offline help desk for Linux documentation with Ollama
 License:        @LICENSE@
 URL:            @HOMEPAGE@
 BuildArch:      noarch
@@ -19,12 +19,12 @@ Recommends:     webkit2gtk4.1
 %global __brp_python_bytecompile %{nil}
 
 %description
-docrag haalt documentatie van Debian, Ubuntu, Fedora en NixOS/Nix op,
-maakt er een lokale zoekindex van en beantwoordt vragen met een eigen
-Ollama, Ollama Cloud of een OpenAI-compatibele API. Met een eigen
-app-venster, een installatiewizard, chatgeschiedenis die je tussen
-computers kunt synchroniseren, en terugval naar een andere AI-server.
-Ollama zelf zit niet in dit pakket.
+docrag fetches documentation for Debian, Ubuntu, Fedora and NixOS/Nix,
+builds a local search index from it and answers questions with your own
+Ollama, Ollama Cloud or an OpenAI-compatible API. With its own app window,
+a setup wizard, chat history you can sync between computers, and fallback
+to another AI server. English and Dutch.
+Ollama itself is not included in this package.
 
 %install
 cp -a %{stagedir}/. %{buildroot}/
@@ -32,12 +32,12 @@ cp -a %{stagedir}/. %{buildroot}/
 %post
 V=/var/lib/docrag/venv
 if [ -x "$V/bin/python" ] && "$V/bin/python" -c "import chromadb" 2>/dev/null; then
-    # Bestaande omgeving: alleen ontbrekende pakketten bijinstalleren (bijv. na een upgrade)
+    # Existing environment: only install missing packages (e.g. after an upgrade)
     "$V/bin/python" -c "import bs4, webview, lxml" 2>/dev/null || \
         "$V/bin/pip" install --quiet --disable-pip-version-check -r /usr/share/docrag/requirements.txt || \
-        echo "docrag: draai later 'sudo docrag-setup' als er internet is." >&2
+        echo "docrag: run 'sudo docrag-setup' later when there is internet." >&2
 else
-    /usr/sbin/docrag-setup || echo "docrag: draai later 'sudo docrag-setup' als er internet is." >&2
+    /usr/sbin/docrag-setup || echo "docrag: run 'sudo docrag-setup' later when there is internet." >&2
 fi
 exit 0
 
@@ -50,6 +50,7 @@ exit 0
 %files
 %license /usr/share/doc/docrag/LICENSE
 %doc /usr/share/doc/docrag/README.md
+%doc /usr/share/doc/docrag/HANDLEIDING.md
 %dir /etc/docrag
 %config(noreplace) /etc/docrag/sources.toml
 /usr/bin/docrag
@@ -65,4 +66,4 @@ exit 0
 
 %changelog
 * @RPMDATE@ @MAINTAINER@ - @VERSION@-1
-- Pakket gebouwd met build.sh
+- Package built with build.sh

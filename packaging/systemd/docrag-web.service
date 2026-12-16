@@ -1,5 +1,5 @@
 [Unit]
-Description=docrag webinterface (http://127.0.0.1:8484)
+Description=docrag web interface (http://127.0.0.1:8484)
 After=network-online.target
 
 [Service]

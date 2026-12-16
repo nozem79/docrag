@@ -1,9 +1,9 @@
 {
-  description = "docrag - offline vraagbaak over Linux-documentatie met Ollama";
+  description = "docrag - offline help desk for Linux documentation with Ollama";
 
-  # Eigen nixpkgs (unstable): daarin zit dezelfde chromadb-versie als in het deb/rpm-pakket (1.5.x),
-  # zodat een gedeelde index tussen Debian/Fedora en NixOS uitwisselbaar blijft.
-  # Wil je het systeem-nixpkgs gebruiken: zet in je eigen flake  inputs.docrag.inputs.nixpkgs.follows = "nixpkgs";
+  # Its own nixpkgs (unstable): it has the same chromadb version as the deb/rpm package (1.5.x),
+  # so a shared index stays compatible between Debian/Fedora and NixOS.
+  # To use your system's nixpkgs instead, set in your own flake:  inputs.docrag.inputs.nixpkgs.follows = "nixpkgs";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs = { self, nixpkgs }:

@@ -1,5 +1,5 @@
 [Unit]
-Description=docrag index ophalen (uit gedeelde map of via ssh)
+Description=docrag fetch index (from shared folder or via ssh)
 After=network-online.target
 
 [Service]

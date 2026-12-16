@@ -1,12 +1,12 @@
 #!/bin/sh
-# Maakt de Python-omgeving voor docrag en installeert chromadb.
-# Nodig na installatie, en opnieuw na een grote Python-upgrade van het systeem.
+# Creates the Python environment for docrag and installs chromadb.
+# Needed after installation, and again after a major Python upgrade of the system.
 set -e
 VENV=/var/lib/docrag/venv
 REQ=/usr/share/docrag/requirements.txt
 
 if [ "$(id -u)" != 0 ]; then
-    echo "Draai dit als root: sudo docrag-setup" >&2
+    echo "Run this as root: sudo docrag-setup" >&2
     exit 1
 fi
 
@@ -17,27 +17,27 @@ if [ -d "$VENV" ]; then
 fi
 
 PY="${DOCRAG_PYTHON:-/usr/bin/python3}"
-echo "docrag: Python-omgeving maken in $VENV (chromadb downloaden, even geduld)..."
+echo "docrag: creating Python environment in $VENV (downloading chromadb, please wait)..."
 if $PY -m venv "$VENV" \
    && "$VENV/bin/pip" install --quiet --disable-pip-version-check -r "$REQ" \
    && "$VENV/bin/python" -c "import chromadb"; then
-    # Systeempakket PyGObject (gi) beschikbaar maken voor het eigen app-venster.
+    # Make the system package PyGObject (gi) available for docrag's own app window.
     SITE=$("$VENV/bin/python" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
     GI=$($PY -c "import gi, os; print(os.path.dirname(gi.__file__))" 2>/dev/null || true)
     if [ -n "$GI" ] && [ -d "$GI" ]; then
         ln -sfn "$GI" "$SITE/gi"
-        echo "docrag: eigen app-venster beschikbaar (GTK/WebKit)."
+        echo "docrag: own app window available (GTK/WebKit)."
     else
-        echo "docrag: python3-gi niet gevonden; 'docrag app' opent dan in je browser."
+        echo "docrag: python3-gi not found; 'docrag app' will open in your browser."
     fi
     rm -rf "$VENV.old"
-    echo "docrag: klaar."
+    echo "docrag: done."
 else
-    echo "docrag: installeren mislukt (geen internet?)." >&2
+    echo "docrag: installation failed (no internet?)." >&2
     rm -rf "$VENV"
     if [ -d "$VENV.old" ]; then
         mv "$VENV.old" "$VENV"
-        echo "docrag: de vorige omgeving is teruggezet." >&2
+        echo "docrag: the previous environment has been restored." >&2
     fi
     exit 1
 fi

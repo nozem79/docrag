@@ -1,5 +1,5 @@
-# Bij elke push en pull request: deb en rpm bouwen, snel testen, Nix-pakket en -module controleren.
-# Bij een tag v1.2.3: hetzelfde, en daarna een release met de pakketten op GitHub.
+# On every push and pull request: build deb and rpm, smoke test, check the Nix package and module.
+# On a tag v1.2.3: the same, followed by a GitHub release with the packages.
 name: build
 
 on:
@@ -14,34 +14,36 @@ permissions:
 
 jobs:
   packages:
-    name: deb en rpm
+    name: deb and rpm
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
-      - name: Versie controleren
+      - name: Check version
         run: |
           v=$(cat VERSION)
           py=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' src/docrag.py)
           echo "VERSION=$v  src/docrag.py=$py"
           test "$v" = "$py"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            test "${GITHUB_REF_NAME}" = "v$v" || { echo "Tag ${GITHUB_REF_NAME} past niet bij VERSION $v"; exit 1; }
+            test "${GITHUB_REF_NAME}" = "v$v" || { echo "Tag ${GITHUB_REF_NAME} does not match VERSION $v"; exit 1; }
           fi
 
-      - name: Python controleren
-        run: python3 -m py_compile src/docrag.py src/docrag_web.py
+      - name: Check Python
+        run: |
+          python3 -m py_compile src/docrag.py src/docrag_web.py src/docrag_i18n.py
+          python3 -c "import json, re, sys; c = json.load(open('src/i18n/en.json')); ph = lambda s: sorted(re.findall(r'\{(\w+)[^}]*\}', s)); bad = [k for k, v in c.items() if ph(k) != ph(v)]; print(len(c), 'translations', 'placeholder mismatch:', bad); sys.exit(1 if bad else 0)"
 
-      - name: Gereedschap installeren
+      - name: Install tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm lintian
 
-      - name: Pakketten bouwen
+      - name: Build packages
         run: ./build.sh
 
       - name: lintian
         run: lintian --no-tag-display-limit --suppress-tags no-manual-page dist/*.deb || true
 
-      - name: deb installeren en starten
+      - name: Install and start the deb
         run: |
           sudo apt-get install -y ./dist/docrag_*_all.deb
           docrag --version
@@ -49,31 +51,31 @@ jobs:
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:8484/api/config && break; sleep 2; done
           curl -sf http://127.0.0.1:8484/ | grep -q "docrag"
 
-      - name: Vaste namen voor 'latest/download'
+      - name: Fixed names for 'latest/download'
         run: |
           cp dist/docrag_*_all.deb dist/docrag_all.deb
           cp dist/docrag-*.noarch.rpm dist/docrag.noarch.rpm
 
       - uses: actions/upload-artifact@v7
         with:
-          name: pakketten
+          name: packages
           path: dist/*
           if-no-files-found: error
 
   nix:
-    name: Nix-pakket en NixOS-module
+    name: Nix package and NixOS module
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: cachix/install-nix-action@v32
 
-      - name: Pakket bouwen
+      - name: Build package
         run: nix build .#docrag --print-build-logs
 
-      - name: Starten
+      - name: Start
         run: ./result/bin/docrag --version
 
-      - name: NixOS-module controleren
+      - name: Check NixOS module
         run: |
           nix eval --impure --raw --expr '
             let
@@ -111,7 +113,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: pakketten
+          name: packages
           path: dist
 
       - uses: softprops/action-gh-release@v3
@@ -119,7 +121,7 @@ jobs:
           files: dist/*
           generate_release_notes: true
           body: |
-            Installeren:
+            Installation:
 
             Debian / Ubuntu:
                 wget https://github.com/${{ github.repository }}/releases/latest/download/docrag_all.deb
@@ -128,4 +130,4 @@ jobs:
             Fedora:
                 sudo dnf install https://github.com/${{ github.repository }}/releases/latest/download/docrag.noarch.rpm
 
-            NixOS: zie de README (`nix run github:${{ github.repository }} -- app`).
+            NixOS: see the README (`nix run github:${{ github.repository }} -- app`).

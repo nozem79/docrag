@@ -1,5 +1,5 @@
 [Unit]
-Description=docrag index wekelijks ophalen (op een laptop)
+Description=docrag fetch index weekly (on a laptop)
 
 [Timer]
 OnCalendar=Tue 12:17

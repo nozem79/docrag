@@ -4,6 +4,8 @@ Offline vraagbaak over Linux-documentatie (Debian, Ubuntu, Fedora, NixOS/Nix).
 docrag haalt documentatie op, maakt er een lokale zoekindex van en beantwoordt
 vragen met een AI-model: je eigen Ollama, Ollama Cloud of een OpenAI-compatibele API.
 
+English manual: [MANUAL.md](MANUAL.md).
+
 ## Snel starten
 
 1. Installeer het pakket (zie README.md voor alle manieren, ook NixOS):
@@ -43,6 +45,13 @@ vragen met een AI-model: je eigen Ollama, Ollama Cloud of een OpenAI-compatibele
    voor voorleessoftware zoals VoxFox). Inzoomen gaat met Ctrl+plus en Ctrl+min.
 
 Op Debian/Ubuntu ook handig: `sudo apt install debian-handbook debian-reference-en`.
+
+## Taal
+
+docrag is er in het Nederlands en het Engels. Standaard volgt docrag de taal van je bureaublad
+(Nederlands bij `nl_*`, anders Engels). Wijzigen kan in Instellingen, stap 1, "Taal / Language".
+Je chats en de antwoorden van het model worden nooit vertaald; het model antwoordt in de taal
+van je vraag.
 
 ## Soorten AI-servers
 
@@ -233,7 +242,7 @@ Met de hand een bron toevoegen in ~/.config/docrag/sources.toml kan ook, bijvoor
 
 ## NixOS
 
-Zie de sectie NixOS in README.md: installeren gaat rechtstreeks vanaf GitHub met een flake
+Zie de sectie NixOS in README.md (Engels): installeren gaat rechtstreeks vanaf GitHub met een flake
 (`github:nozem79/docrag`) of zonder flakes via `builtins.fetchTarball`.
 
 Let op:

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="nl">
+<html lang="nl" class="i18n-pending">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,6 +18,7 @@
   }
 }
 :root { color-scheme: light dark; }
+html.i18n-pending body { visibility: hidden; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 .bubble, .thinking, .sources, #vtext { user-select: text; -webkit-user-select: text; }
@@ -224,7 +225,7 @@ a.ref { text-decoration: none; font-size: 12px; vertical-align: super; padding: 
     Lukt dat niet, sluit dan dit venster en start docrag opnieuw.</div>
   <div id="top">
     <button id="menu">Menu</button>
-    <div class="title" id="title">Nieuwe chat</div>
+    <div class="title" id="title" data-noi18n>Nieuwe chat</div>
     <label for="system">Systeem</label>
     <select id="system"><option value="">Alle systemen</option></select>
   </div>
@@ -247,8 +248,8 @@ a.ref { text-decoration: none; font-size: 12px; vertical-align: super; padding: 
 
 <div id="viewer">
   <div class="box">
-    <header><span id="vpath"></span><button id="vclose">Sluiten</button></header>
-    <pre id="vtext"></pre>
+    <header><span id="vpath" data-noi18n></span><button id="vclose">Sluiten</button></header>
+    <pre id="vtext" data-noi18n></pre>
   </div>
 </div>
 
@@ -348,8 +349,8 @@ function addMessage(role, content, sources, model, thinking) {
   if (role === "assistant") [content, thinking] = splitThink(content, thinking);
   const el = document.createElement("div");
   el.className = "msg " + role;
-  el.innerHTML = `<details class="thinking" hidden><summary>Gedachtegang</summary><div class="tt"></div></details>
-    <div class="bubble"></div><div class="src"></div>`;
+  el.innerHTML = `<details class="thinking" hidden><summary>Gedachtegang</summary><div class="tt" data-noi18n></div></details>
+    <div class="bubble" data-noi18n></div><div class="src"></div>`;
   el._sources = sources || [];
   el._model = model || "";
   if (thinking) setThinking(el, thinking, false);
@@ -414,7 +415,7 @@ function fillFilter(chats) {
 function chatItem(c) {
   const el = document.createElement("div");
   el.className = "chat-item" + (c.id === state.chatId ? " active" : "") + (c.pinned ? " pinned" : "");
-  el.innerHTML = `<div class="t">${esc(c.title)}${c.system ? `<div class="s">${esc(state.systems[c.system] || c.system)}</div>` : ""}</div>
+  el.innerHTML = `<div class="t" data-noi18n>${esc(c.title)}${c.system ? `<div class="s">${esc(state.systems[c.system] || c.system)}</div>` : ""}</div>
     <button class="pin" title="${c.pinned ? "Losmaken" : "Vastpinnen"}" aria-label="${c.pinned ? "Losmaken" : "Vastpinnen"}"
       aria-pressed="${c.pinned}">${PIN_SVG}</button>
     <button class="del" title="Verwijderen">Verwijder</button>`;
@@ -426,7 +427,7 @@ function chatItem(c) {
   };
   el.querySelector(".del").onclick = async e => {
     e.stopPropagation();
-    if (!confirm(`Chat "${c.title}" verwijderen?`)) return;
+    if (!confirm(t('Chat "{title}" verwijderen?', { title: c.title }))) return;
     await api(`/api/chats/${c.id}`, { method: "DELETE" });
     if (state.chatId === c.id) newChat();
     loadChats();
@@ -474,7 +475,7 @@ async function refreshServer() {
 async function newChat() {
   if (state.busy) return;
   state.chatId = null;
-  $("#title").textContent = "Nieuwe chat";
+  $("#title").textContent = t("Nieuwe chat");
   showEmpty();
   await refreshServer();
   if (state.chatId === null && !$("#msgs").querySelector(".msg")) showEmpty();
@@ -495,7 +496,7 @@ async function ask(question) {
     state.chatId = (await api("/api/chats", { method: "POST", body: { system } })).id;
     $("#msgs").innerHTML = "";
   }
-  $("#title").textContent = $("#title").textContent === "Nieuwe chat" ? question.slice(0, 60) : $("#title").textContent;
+  $("#title").textContent = $("#title").textContent === t("Nieuwe chat") ? question.slice(0, 60) : $("#title").textContent;
   addMessage("user", question);
   const el = addMessage("assistant", "");
   el.querySelector(".bubble").innerHTML = '<span class="status">Zoeken in de documentatie…</span>';
@@ -666,12 +667,103 @@ $("#vclose").onclick = () => $("#viewer").classList.remove("open");
 $("#viewer").onclick = e => { if (e.target.id === "viewer") $("#viewer").classList.remove("open"); };
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#viewer").classList.remove("open"); });
 
+// ---------- vertalen ----------
+// De teksten in deze pagina zijn Nederlands. Bij een andere taal vertaalt deze laag alle tekst op het scherm
+// met de woordenlijst van de server (ook tekst die later verschijnt). Chats, antwoorden en bestandsnamen
+// (alles binnen data-noi18n) blijven ongemoeid.
+const I18N = { lang: "nl", catalog: {}, rx: [] };
+const PH = /\{(\w+)(?:[:!][^}]*)?\}/g;
+
+function t(s, vars) {
+  let r = I18N.catalog[norm(s)] ?? s;
+  if (vars) r = r.replace(PH, (m, k) => (k in vars ? vars[k] : m));
+  return r;
+}
+
+const norm = x => x.replace(/\s+/g, " ").trim();
+function trString(str) {
+  const core = norm(str);
+  if (!core || !/[a-zA-Z]/.test(core)) return null;
+  let r = I18N.catalog[core];
+  if (r === undefined) {
+    for (const [rx, names, tpl] of I18N.rx) {
+      const m = core.match(rx);
+      if (m) {
+        // ingevulde delen zelf ook vertalen (bijv. een zin die als variabele is ingevoegd)
+        r = tpl.replace(PH, (x, k) => { const i = names.indexOf(k); return i < 0 ? x : (trString(m[i + 1]) ?? m[i + 1]); });
+        break;
+      }
+    }
+  }
+  if (r === undefined || r === core) return null;
+  return str.match(/^\s*/)[0] + r + str.match(/\s*$/)[0];
+}
+
+const I18N_ATTRS = ["placeholder", "title", "aria-label"];
+function skip(node) {
+  const el = node.nodeType === 1 ? node : node.parentElement;
+  return !el || el.closest("[data-noi18n], script, style, code") || (node.nodeType === 3 && el.closest("textarea"));
+}
+function translateTree(root) {
+  if (I18N.lang === "nl" || !root || skip(root)) return;
+  if (root.nodeType === 3) { const r = trString(root.data); if (r !== null) root.data = r; return; }
+  if (root.nodeType !== 1) return;
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: n => (n.nodeType === 1 && n.matches("[data-noi18n], script, style, code")
+      ? NodeFilter.FILTER_REJECT : n.nodeType === 3 && n.parentElement.closest("textarea")
+      ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_ACCEPT) });
+  for (let n = root; n; n = walk.nextNode()) {
+    if (n.nodeType === 3) { const r = trString(n.data); if (r !== null) n.data = r; continue; }
+    for (const a of I18N_ATTRS) if (n.hasAttribute(a)) {
+      const r = trString(n.getAttribute(a)); if (r !== null) n.setAttribute(a, r);
+    }
+  }
+}
+
+async function loadLanguage() {
+  try {
+    const d = await api("/api/i18n");
+    I18N.lang = d.lang;
+    I18N.catalog = Object.fromEntries(Object.entries(d.catalog || {}).map(([k, v]) => [norm(k), v]));
+    document.documentElement.lang = d.lang;
+    // teksten met {plekhouders} omzetten naar zoekpatronen
+    I18N.rx = Object.entries(I18N.catalog).filter(([k]) => /\{\w+[^}]*\}/.test(k)).map(([k, v]) => {
+      const names = []; let src = "", last = 0;
+      k.replace(PH, (m, name, off) => {
+        src += k.slice(last, off).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(.*?)";
+        names.push(name); last = off + m.length; return m;
+      });
+      src += k.slice(last).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return [new RegExp("^" + src.replace(/\{\{/g, "\\{").replace(/\}\}/g, "\\}") + "$"), names, v];
+    });
+    if (I18N.lang !== "nl") {
+      translateTree(document.body);
+      new MutationObserver(muts => {
+        for (const m of muts) {
+          if (m.type === "childList") m.addedNodes.forEach(translateTree);
+          else if (m.type === "characterData") translateTree(m.target);
+          else if (m.type === "attributes" && !skip(m.target)) {
+            const r = trString(m.target.getAttribute(m.attributeName) || "");
+            if (r !== null) m.target.setAttribute(m.attributeName, r);
+          }
+        }
+      }).observe(document.body, { childList: true, subtree: true, characterData: true,
+                                  attributes: true, attributeFilter: I18N_ATTRS });
+    }
+  } catch (e) { /* zonder vertaling verder in het Nederlands */ }
+  document.documentElement.classList.remove("i18n-pending");
+}
+
 // ---------- start ----------
 (async () => {
+  await loadLanguage();
   const cfg = await reloadConfig();
   try { const saved = localStorage.getItem("docrag-system"); if (saved !== null && saved in state.systems) $("#system").value = saved; } catch (e) {}
   newChat();
-  if (!cfg.setup_done) openSetup(0);
+  let reopen = null;
+  try { reopen = sessionStorage.getItem("docrag-setup-step"); sessionStorage.removeItem("docrag-setup-step"); } catch (e) {}
+  if (reopen !== null) openSetup(+reopen);
+  else if (!cfg.setup_done) openSetup(0);
 })();
 
 // =====================================================================
@@ -683,7 +775,7 @@ const DEFAULT_URL = { "ollama": "http://localhost:11434", "ollama-cloud": "https
 const W = { step: 0, s: null, servers: [], models: {}, test: {}, emb: null, jobTimer: null, embModel: "", embSel: [] };
 
 function newServer(type) {
-  const name = { "ollama": W.servers.length ? "server" + (W.servers.length + 1) : "lokaal",
+  const name = { "ollama": W.servers.length ? "server" + (W.servers.length + 1) : t("lokaal"),
                  "ollama-cloud": "ollama-cloud", "openai": "openai" }[type];
   return { name, orig_name: "", type, url: DEFAULT_URL[type], chat_model: "", auth: type === "ollama" ? "none" : "token",
            api_key: "", username: "", password: "", has_key: false, has_password: false, think: "", keep_alive: "" };
@@ -698,6 +790,7 @@ async function openSetup(step = 0) {
   W.emb = null; W.test = {};
   W.role = W.s.sync.role; W.shareDir = W.s.sync.share_dir; W.avoidGpu = W.s.avoid_busy_gpu;
   W.answerStyle = W.s.answer_style || "kort";
+  W.language = W.s.language || "";
   W.step = step;
   $("#setup").classList.add("open");
   document.body.classList.remove("side-open");
@@ -716,8 +809,8 @@ function setMsg(t) { $("#setup-msg").textContent = t || ""; }
 function renderStep() {
   setMsg("");
   $("#setup-title").textContent = W.s.setup_done ? "Instellingen" : "docrag instellen";
-  $("#setup-steps").innerHTML = STEPS.map((t, i) =>
-    `<span data-step="${i}" class="${i === W.step ? "on" : ""}">${i + 1}. ${t}</span>`).join("");
+  $("#setup-steps").innerHTML = STEPS.map((st, i) =>
+    `<span data-step="${i}" class="${i === W.step ? "on" : ""}">${i + 1}. ${esc(t(st))}</span>`).join("");
   $("#setup-prev").style.visibility = W.step ? "visible" : "hidden";
   $("#setup-next").textContent = W.step === STEPS.length - 1 ? "Klaar" : "Volgende";
   $("#setup-close").style.display = W.s.setup_done ? "" : "none";
@@ -737,6 +830,11 @@ function renderServers() {
     <p class="note" style="margin:-4px 0 12px">Model in geheugen: hoe lang Ollama het model na een antwoord in het
       videogeheugen houdt. "Direct vrijgeven" spaart geheugen, maar de volgende vraag start iets trager.
       Het zoekmodel wordt na het indexeren altijd direct vrijgegeven.</p>
+    <div class="grid" style="margin:0 0 6px"><label for="language" data-noi18n>Taal / Language</label>
+      <select id="language" data-noi18n>
+        <option value="" ${!W.language ? "selected" : ""}>${esc(t("Automatisch (taal van het systeem)"))}</option>
+        ${Object.entries(W.s.languages || {}).map(([k, v]) =>
+          `<option value="${k}" ${k === W.language ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
     <div class="grid" style="margin:0 0 6px"><label for="answer-style">Lengte van antwoorden</label>
       <select id="answer-style">${Object.entries(W.s.answer_styles || {kort: "Kort en bondig"}).map(([k, v]) =>
         `<option value="${k}" ${k === W.answerStyle ? "selected" : ""}>${v}</option>`).join("")}</select></div>
@@ -833,7 +931,7 @@ $("#setup-body").addEventListener("click", async e => {
   if (d.pull) { startJob({ kind: "pull-model", server: d.pull, model: W.embModel }); return; }
   if (d.srcUpdate) { startJob({ kind: "source", name: d.srcUpdate }); return; }
   if (d.srcDel) {
-    if (!confirm(`Bron "${d.srcDel}" verwijderen? De opgehaalde bestanden en de stukken in de index verdwijnen.`)) return;
+    if (!confirm(t('Bron "{name}" verwijderen? De opgehaalde bestanden en de stukken in de index verdwijnen.', { name: d.srcDel }))) return;
     try { W.s = await api("/api/sources/delete", { method: "POST", body: { name: d.srcDel } }); renderStep(); }
     catch (err) { setMsg(err.message); }
     return;
@@ -877,6 +975,7 @@ $("#setup-body").addEventListener("change", async e => {
   const t = e.target;
   if (t.id === "avoid-gpu") { W.avoidGpu = t.checked; return; }
   if (t.id === "answer-style") { W.answerStyle = t.value; return; }
+  if (t.id === "language") { W.language = t.value; return; }
   if (t.dataset.cand !== undefined) { W.candSel = +t.dataset.cand; W.candName = ""; renderCandidates(); return; }
   if (t.dataset.srcToggle) {
     try { W.s = await api("/api/sources/toggle", { method: "POST", body: { name: t.dataset.srcToggle, enabled: t.checked } }); renderStep(); }
@@ -981,7 +1080,7 @@ function renderSources() {
         <span><strong>${esc(x.name)}</strong> <span class="kind">${esc(x.kind_label)}</span>
         ${x.systems && x.systems.length ? `<span class="kind">${x.systems.map(k => esc(W.s.systems_all[k] || k)).join(", ")}</span>` : ""}
         ${x.enabled && !x.active ? '<span class="kind">uit via systemen</span>' : ""}<br>
-        <span class="where">${esc(x.where)}${x.files ? " · " + x.files + " bestanden in index" : ""}</span></span></label>
+        <span class="where">${esc(x.where)}${x.files ? " · " + esc(t("{n} bestanden in index", { n: x.files })) : ""}</span></span></label>
       ${W.s.sync.role !== "reader" && (x.kind === "web" || x.kind === "git") ? `<button class="small" data-src-update="${esc(x.name)}">Bijwerken</button>` : ""}
       ${W.s.sync.role !== "reader" && x.own ? `<button class="small" data-src-del="${esc(x.name)}">Verwijderen</button>` : ""}
     </div>`).join("");
@@ -1044,7 +1143,7 @@ function fmtSize(n) {
 
 function fmtDate(iso) {
   if (!iso) return "?";
-  try { return new Date(iso).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" }); } catch (e) { return iso; }
+  try { return new Date(iso).toLocaleString(I18N.lang === "nl" ? "nl-NL" : undefined, { dateStyle: "medium", timeStyle: "short" }); } catch (e) { return iso; }
 }
 
 function renderIndex() {
@@ -1097,7 +1196,7 @@ function renderJob(j) {
   if (!p || !j || !j.kind) { if (p) p.innerHTML = ""; return; }
   const pct = j.progress == null ? null : Math.round(j.progress * 100);
   p.innerHTML = `<div class="card" style="margin-top:14px">
-    <div class="cardhead"><strong>${esc(j.title)}${j.running ? "" : (j.error ? " — mislukt" : " — klaar")}</strong>
+    <div class="cardhead"><strong>${esc(j.title)}${j.running ? "" : " " + esc(t(j.error ? "— mislukt" : "— klaar"))}</strong>
       ${j.running ? `<button class="small" id="job-stop">Stoppen</button>` : ""}</div>
     ${j.running ? `<div class="bar ${pct == null ? "indet" : ""}"><div style="width:${pct || 0}%"></div></div>
       <div class="note">${pct == null ? "" : pct + "% "}${esc(j.status || "")}</div>` : ""}
@@ -1134,7 +1233,7 @@ async function saveStep() {
     const names = W.servers.map(s => s.name.trim());
     if (names.some(n => !n) || new Set(names).size !== names.length) { setMsg("Geef elke server een eigen naam."); return false; }
     body = { servers: W.servers, avoid_busy_gpu: !!($("#avoid-gpu") && $("#avoid-gpu").checked),
-             answer_style: W.answerStyle || "kort" };
+             answer_style: W.answerStyle || "kort", language: W.language || "" };
   } else if (W.step === 1) {
     if (!W.embModel) { setMsg("Vul een zoekmodel in."); return false; }
     if (!W.embSel.length) { setMsg("Kies minstens één server voor het zoekmodel."); return false; }
@@ -1155,7 +1254,14 @@ async function saveStep() {
   }
   try {
     const old = W.servers;
+    const langBefore = I18N.lang;
     W.s = await api("/api/settings", { method: "POST", body });
+    if (W.step === 0 && W.s.lang && W.s.lang !== langBefore) {
+      // andere taal: pagina opnieuw laden en de wizard bij de volgende stap weer openen
+      try { sessionStorage.setItem("docrag-setup-step", "1"); } catch (e) {}
+      location.reload();
+      return false;
+    }
     // Na opslaan: namen bijwerken, ingevulde sleutels niet opnieuw tonen
     W.servers = W.s.servers.map((x, i) => ({ ...x, orig_name: x.name, api_key: "", password: "" }));
     if (W.step === 0) {

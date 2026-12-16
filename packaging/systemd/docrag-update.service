@@ -1,5 +1,5 @@
 [Unit]
-Description=docrag documentatie ophalen en indexeren (op de desktop)
+Description=docrag fetch and index documentation (on the desktop)
 After=network-online.target
 
 [Service]

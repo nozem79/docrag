@@ -1,5 +1,5 @@
 [Unit]
-Description=docrag wekelijks bijwerken (op de desktop)
+Description=docrag weekly update (on the desktop)
 
 [Timer]
 OnCalendar=Mon 03:17

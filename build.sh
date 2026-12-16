@@ -1,6 +1,6 @@
 #!/bin/sh
-# Bouwt docrag_<versie>_all.deb en docrag-<versie>-1.noarch.rpm in ./dist
-# Nodig: dpkg-deb (Debian/Ubuntu) en/of rpmbuild (Fedora: rpm-build, Debian: rpm).
+# Builds docrag_<version>_all.deb and docrag-<version>-1.noarch.rpm in ./dist
+# Needs: dpkg-deb (Debian/Ubuntu) and/or rpmbuild (Fedora: rpm-build, Debian: rpm).
 set -e
 cd "$(dirname "$0")"
 
@@ -12,7 +12,7 @@ LICENSE="${LICENSE:-GPL-3.0-or-later}"
 SRC=src
 PYVER=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' $SRC/docrag.py)
 if [ "$PYVER" != "$VERSION" ]; then
-    echo "Versie klopt niet: VERSION=$VERSION, src/docrag.py=$PYVER" >&2
+    echo "Version mismatch: VERSION=$VERSION, src/docrag.py=$PYVER" >&2
     exit 1
 fi
 PK=packaging
@@ -21,16 +21,19 @@ BUILD=$(mktemp -d)
 trap 'rm -rf "$BUILD"' EXIT
 STAGE="$BUILD/root"
 
-# ---- bestanden op hun plek zetten ----
+# ---- put the files in place ----
 install -d "$STAGE/usr/bin" "$STAGE/usr/sbin" "$STAGE/usr/share/docrag" \
-           "$STAGE/etc/docrag" "$STAGE/usr/lib/systemd/user" "$STAGE/usr/share/doc/docrag"
+           "$STAGE/etc/docrag" "$STAGE/usr/lib/systemd/user" "$STAGE/usr/share/doc/docrag" \
+           "$STAGE/usr/share/docrag/i18n"
 install -m 755 $PK/bin/docrag        "$STAGE/usr/bin/docrag"
 install -m 755 $PK/bin/docrag-setup  "$STAGE/usr/sbin/docrag-setup"
-install -m 644 $SRC/docrag.py $SRC/docrag_web.py $SRC/docrag.html $PK/requirements.txt "$STAGE/usr/share/docrag/"
+install -m 644 $SRC/docrag.py $SRC/docrag_web.py $SRC/docrag_i18n.py $SRC/docrag.html $PK/requirements.txt "$STAGE/usr/share/docrag/"
+install -m 644 $SRC/i18n/*.json     "$STAGE/usr/share/docrag/i18n/"
 install -m 644 $SRC/sources.toml     "$STAGE/usr/share/docrag/sources.toml"
 install -m 644 $SRC/sources.toml     "$STAGE/etc/docrag/sources.toml"
 install -m 644 $PK/systemd/*         "$STAGE/usr/lib/systemd/user/"
-install -m 644 HANDLEIDING.md       "$STAGE/usr/share/doc/docrag/README.md"
+install -m 644 MANUAL.md            "$STAGE/usr/share/doc/docrag/README.md"
+install -m 644 HANDLEIDING.md       "$STAGE/usr/share/doc/docrag/HANDLEIDING.md"
 install -D -m 644 $PK/desktop/docrag.desktop "$STAGE/usr/share/applications/docrag.desktop"
 install -D -m 644 $PK/desktop/docrag.svg     "$STAGE/usr/share/icons/hicolor/scalable/apps/docrag.svg"
 install -m 644 LICENSE              "$STAGE/usr/share/doc/docrag/LICENSE"
@@ -48,7 +51,7 @@ if command -v dpkg-deb >/dev/null; then
     cp -a "$STAGE" "$DEB"
     rm "$DEB/usr/share/doc/docrag/LICENSE"
     subst $PK/debian/copyright > "$DEB/usr/share/doc/docrag/copyright"
-    printf 'docrag (%s) unstable; urgency=low\n\n  * Pakket gebouwd met build.sh\n\n -- %s  %s\n' \
+    printf 'docrag (%s) unstable; urgency=low\n\n  * Package built with build.sh\n\n -- %s  %s\n' \
         "$VERSION" "$MAINTAINER" "$(LC_ALL=C date -R)" | gzip -9n > "$DEB/usr/share/doc/docrag/changelog.gz"
     install -d "$DEB/DEBIAN"
     SIZE=$(du -sk --exclude=DEBIAN "$DEB" | cut -f1)
@@ -58,7 +61,7 @@ if command -v dpkg-deb >/dev/null; then
     (cd "$DEB" && find . -type f ! -path './DEBIAN/*' -printf '%P\0' | xargs -0 md5sum > DEBIAN/md5sums)
     dpkg-deb --root-owner-group --build "$DEB" "$OUT/docrag_${VERSION}_all.deb"
 else
-    echo "dpkg-deb niet gevonden: .deb overgeslagen"
+    echo "dpkg-deb not found: .deb skipped"
 fi
 
 # ---- .rpm ----
@@ -70,7 +73,7 @@ if command -v rpmbuild >/dev/null; then
              --define "dist %{nil}" "$TOP/SPECS/docrag.spec"
     cp "$TOP"/RPMS/noarch/*.rpm "$OUT/"
 else
-    echo "rpmbuild niet gevonden: .rpm overgeslagen"
+    echo "rpmbuild not found: .rpm skipped"
 fi
 
 ls -l "$OUT"

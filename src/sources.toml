@@ -1,21 +1,22 @@
-# Configuratie voor docrag
-# Makkelijker: start 'docrag app' en gebruik de instellingen/wizard.
+# Configuration for docrag
+# Easier: start 'docrag app' and use the settings/wizard.
 
 [general]
-setup_done = false          # wordt true na de wizard in 'docrag app'
-answer_style = "kort"       # lengte van antwoorden: "kort", "normaal" of "uitgebreid"
+setup_done = false          # becomes true after the wizard in 'docrag app'
+language = ""               # "" = system language, "nl" or "en"
+answer_style = "kort"       # answer length: "kort" (short), "normaal" (normal) or "uitgebreid" (detailed)
 
-# AI-servers in volgorde van voorkeur. De eerste die bereikbaar is, wordt gebruikt.
-# type: "ollama" (eigen Ollama), "ollama-cloud" (ollama.com) of "openai" (OpenAI-compatibele API)
-# auth: "none", "token" (api_key wordt als Bearer-token meegestuurd) of "basic" (username + password)
+# AI servers in order of preference. The first one that is reachable is used.
+# type: "ollama" (your own Ollama), "ollama-cloud" (ollama.com) or "openai" (OpenAI-compatible API)
+# auth: "none", "token" (api_key is sent as a Bearer token) or "basic" (username + password)
 [[servers]]
-name = "lokaal"
+name = "local"
 type = "ollama"
 url = "http://localhost:11434"
 chat_model = "qwen3:8b"
 auth = "none"
 
-# Voorbeeld: Ollama op je desktop
+# Example: Ollama on your desktop
 # [[servers]]
 # name = "desktop"
 # type = "ollama"
@@ -23,7 +24,7 @@ auth = "none"
 # chat_model = "qwen3:14b"
 # auth = "none"
 
-# Voorbeeld: Ollama Cloud
+# Example: Ollama Cloud
 # [[servers]]
 # name = "ollama-cloud"
 # type = "ollama-cloud"
@@ -32,7 +33,7 @@ auth = "none"
 # auth = "token"
 # api_key = "..."
 
-# Voorbeeld: OpenAI-compatibele API (OpenAI, Groq, OpenRouter, LM Studio, vLLM)
+# Example: OpenAI-compatible API (OpenAI, Groq, OpenRouter, LM Studio, vLLM)
 # [[servers]]
 # name = "openai"
 # type = "openai"
@@ -41,46 +42,46 @@ auth = "none"
 # auth = "token"
 # api_key = "..."
 
-# Zoekmodel (embeddings). Moet op al je computers hetzelfde zijn.
+# Embedding model. Must be the same on all your computers.
 [embedding]
 model = "bge-m3"
-servers = ["lokaal"]        # namen uit [[servers]], in volgorde van voorkeur
+servers = ["local"]        # names from [[servers]], in order of preference
 
-# Denken (thinking) per server: zet in een [[servers]]-blok bijvoorbeeld
-#   think = "off"     (uit: sneller)   of "on", "low", "medium", "high"
-# Weglaten = standaard van het model. Makkelijker: Instellingen > AI-servers.
+# Thinking per server: put in a [[servers]] block for example
+#   think = "off"     (faster)   or "on", "low", "medium", "high"
+# Leave it out = model default. Easier: Settings > AI servers.
 
 [index]
 data_dir = "~/.local/share/docrag"
-chunk_chars = 3000          # ongeveer 750 tokens per stuk
+chunk_chars = 3000          # about 750 tokens per chunk
 overlap_chars = 300
-top_k = 6                   # aantal stukken dat per vraag wordt opgehaald
+top_k = 6                   # number of chunks retrieved per question
 
-# Chatgeschiedenis: één JSON-bestand per chat. Laat deze map synchroniseren
-# met Syncthing of Nextcloud om je chats op al je machines te hebben.
+# Chat history: one JSON file per chat. Sync this folder with Syncthing
+# or Nextcloud to have your chats on all your machines.
 [chats]
-dir = "~/.local/share/docrag/chats"   # kies in de instellingen een map die je synchroniseert (Syncthing, Nextcloud)
+dir = "~/.local/share/docrag/chats"   # choose a folder you sync in the settings (Syncthing, Nextcloud)
 
-# Index kopiëren met: docrag.py pull-index
-# Index delen tussen computers (makkelijker via Instellingen > Documentatie > Deze computer).
-# role = "maker":  deze computer maakt de index; met share_dir zet hij na elke indexering een kopie in die map.
-# role = "reader": deze computer haalt de index uit share_dir (bijvoorbeeld je Nextcloud-map).
-# role = "ssh":    deze computer haalt de index via ssh van index_host (docrag sync / pull-index).
+# Copy the index with: docrag pull-index
+# Sharing the index between computers (easier via Settings > Documentation > This computer).
+# role = "maker":  this computer builds the index; with share_dir it puts a copy in that folder after each indexing run.
+# role = "reader": this computer fetches the index from share_dir (for example your Nextcloud folder).
+# role = "ssh":    this computer fetches the index via ssh from index_host (docrag sync / pull-index).
 [sync]
 role = "maker"
-share_dir = ""                          # bijv. "~/Nextcloud/docrag"
-index_host = ""                         # alleen bij role = "ssh": ssh-naam van je desktop
-index_path = ".local/share/docrag"      # data_dir op die machine, vanaf zijn home-map
+share_dir = ""                          # e.g. "~/Nextcloud/docrag"
+index_host = ""                         # only with role = "ssh": ssh name of your desktop
+index_path = ".local/share/docrag"      # data_dir on that machine, relative to its home folder
 
-# Systemen waarover docrag documentatie ophaalt (haal een regel weg om een systeem uit te zetten).
+# Systems docrag fetches documentation for (remove a line to switch a system off).
 [systems]
 debian = "Debian"
 ubuntu = "Ubuntu"
 fedora = "Fedora"
 nixos = "NixOS / Nix"
 
-# Elke bron krijgt 'systems': bij welke systemen hoort deze bron?
-# Een bron zonder 'systems' (zoals de manpages) doet altijd mee.
+# Each source has 'systems': which systems does this source belong to?
+# A source without 'systems' (such as the manpages) is always included.
 
 # ---- NixOS / Nix ----
 [[git]]
@@ -88,7 +89,7 @@ name = "nixpkgs"
 url = "https://github.com/NixOS/nixpkgs"
 paths = ["doc", "nixos/doc/manual"]
 systems = ["nixos"]
-# exclude = ["*/release-notes/*"]   # releasenotes overslaan als ze te veel ruis geven
+# exclude = ["*/release-notes/*"]   # skip release notes if they add too much noise
 
 [[git]]
 name = "nix"
@@ -104,7 +105,7 @@ paths = ["source"]
 systems = ["nixos"]
 
 # ---- Ubuntu ----
-# Ubuntu OS-documentatie (desktop en server; opvolger van de Ubuntu Server Guide)
+# Ubuntu OS documentation (desktop and server; successor of the Ubuntu Server Guide)
 [[git]]
 name = "ubuntu-os"
 url = "https://github.com/canonical/ubuntu-os-documentation"
@@ -119,8 +120,8 @@ url = "https://forge.fedoraproject.org/docs/quick-docs.git"
 paths = ["modules/ROOT/pages"]
 systems = ["fedora"]
 
-# ---- Debian (ook nuttig voor Ubuntu) ----
-# Installeer eerst: sudo apt install debian-handbook debian-reference-en
+# ---- Debian (also useful for Ubuntu) ----
+# Install first: sudo apt install debian-handbook debian-reference-en
 [[local]]
 name = "debian-handbook"
 path = "/usr/share/doc/debian-handbook/html"
@@ -131,7 +132,7 @@ name = "debian-reference"
 path = "/usr/share/debian-reference"
 systems = ["debian", "ubuntu"]
 
-# ---- Manpages van alle geïnstalleerde pakketten (voor elk systeem) ----
+# ---- Manpages of all installed packages (for every system) ----
 [man]
 enabled = true
 sections = ["1", "5", "8"]

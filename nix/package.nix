@@ -1,5 +1,5 @@
-# docrag als Nix-pakket.
-# Bouwt geen eigen Python-omgeving zoals het deb/rpm-pakket: alle onderdelen komen uit nixpkgs.
+# docrag as a Nix package.
+# Unlike the deb/rpm package it builds no Python environment of its own: everything comes from nixpkgs.
 {
   lib,
   python3Packages,
@@ -15,14 +15,14 @@
   man,
   procps,
   xdg-utils,
-  # Qt meenemen voor pywebview? Niet nodig: docrag gebruikt GTK. Scheelt ruim 1 GB.
+  # Include Qt for pywebview? Not needed: docrag uses GTK. Saves more than 1 GB.
   withQt ? false,
 }:
 
 let
   version = lib.fileContents ../VERSION;
 
-  # pywebview uit nixpkgs trekt standaard Qt (pyside6) mee; voor GTK is dat overbodig.
+  # pywebview from nixpkgs pulls in Qt (pyside6) by default; with GTK that is unnecessary.
   noQt = d: !(builtins.elem (d.pname or "") [ "pyside6" "qtpy" ]);
   pywebview =
     if withQt then
@@ -33,7 +33,7 @@ let
         propagatedBuildInputs = lib.filter noQt (old.propagatedBuildInputs or [ ]);
       });
 
-  # programma's die docrag zelf aanroept
+  # programs that docrag runs itself
   runtimeTools = [ git rsync openssh man procps xdg-utils ];
 in
 python3Packages.buildPythonApplication {
@@ -46,8 +46,11 @@ python3Packages.buildPythonApplication {
     fileset = lib.fileset.unions [
       ../src/docrag.py
       ../src/docrag_web.py
+      ../src/docrag_i18n.py
+      ../src/i18n
       ../src/docrag.html
       ../src/sources.toml
+      ../MANUAL.md
       ../HANDLEIDING.md
       ../VERSION
       ../packaging/desktop
@@ -70,10 +73,11 @@ python3Packages.buildPythonApplication {
     runHook preInstall
 
     install -Dm644 -t $out/share/docrag \
-      src/docrag.py src/docrag_web.py src/docrag.html src/sources.toml
-    install -Dm644 HANDLEIDING.md $out/share/doc/docrag/HANDLEIDING.md
+      src/docrag.py src/docrag_web.py src/docrag_i18n.py src/docrag.html src/sources.toml
+    install -Dm644 -t $out/share/docrag/i18n src/i18n/*.json
+    install -Dm644 -t $out/share/doc/docrag MANUAL.md HANDLEIDING.md
 
-    # Klein startscript; wrapPythonPrograms zet er straks de Python-modules bij.
+    # Small launcher; wrapPythonPrograms adds the Python modules to it later.
     mkdir -p $out/bin
     cat > $out/bin/docrag <<EOF
     #!${python3Packages.python.interpreter}
@@ -89,7 +93,7 @@ python3Packages.buildPythonApplication {
     runHook postInstall
   '';
 
-  # De GTK-instellingen (typelibs, schema's) één keer via de Python-wrapper zetten, niet dubbel.
+  # Set the GTK environment (typelibs, schemas) once via the Python wrapper, not twice.
   dontWrapGApps = true;
   preFixup = ''
     makeWrapperArgs+=(
@@ -99,7 +103,7 @@ python3Packages.buildPythonApplication {
     )
   '';
 
-  # Snelle controle tijdens het bouwen: start docrag en vraag de versie op.
+  # Quick check during the build: start docrag and ask for its version.
   doInstallCheck = true;
   installCheckPhase = ''
     runHook preInstallCheck
@@ -108,7 +112,7 @@ python3Packages.buildPythonApplication {
   '';
 
   meta = {
-    description = "Offline vraagbaak over Linux-documentatie (Debian, Ubuntu, Fedora, Nix/NixOS) met Ollama";
+    description = "Offline help desk for Linux documentation (Debian, Ubuntu, Fedora, Nix/NixOS) with Ollama";
     license = lib.licenses.gpl3Plus;
     homepage = "https://github.com/nozem79/docrag";
     platforms = lib.platforms.linux;
