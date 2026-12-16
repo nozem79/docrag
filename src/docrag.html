@@ -108,6 +108,8 @@ a.ref { text-decoration: none; font-size: 12px; vertical-align: super; padding: 
 .thinking .tt { white-space: pre-wrap; border-left: 3px solid var(--line); padding: 4px 10px; margin-top: 6px;
                 max-height: 240px; overflow-y: auto; font-size: 13px; }
 .error { color: var(--danger); }
+#offline { display: none; background: var(--danger); color: #fff; padding: 8px 14px; font-size: 14px; }
+#offline.show { display: block; }
 .empty { color: var(--muted); text-align: center; margin-top: 18vh; }
 .empty h2 { color: var(--text); font-weight: 600; }
 
@@ -218,6 +220,8 @@ a.ref { text-decoration: none; font-size: 12px; vertical-align: super; padding: 
 </aside>
 
 <main id="main">
+  <div id="offline" role="alert">De verbinding met docrag is verbroken. Bezig met opnieuw verbinden…
+    Lukt dat niet, sluit dan dit venster en start docrag opnieuw.</div>
   <div id="top">
     <button id="menu">Menu</button>
     <div class="title" id="title">Nieuwe chat</div>
@@ -330,7 +334,18 @@ function sourcesHtml(sources, model) {
   return `<details class="sources"><summary>Bronnen (${sources.length})</summary><ol>${items}</ol></details>${m}`;
 }
 
+// Oudere antwoorden kunnen de gedachtegang nog in de tekst hebben: <think>...</think> of alleen </think>.
+function splitThink(content, thinking) {
+  content = content || "";
+  const m = content.match(/^\s*<think>([\s\S]*?)(<\/think>|$)/);
+  if (m) { thinking = (thinking || "") + m[1]; content = content.slice(m[0].length); }
+  const i = content.lastIndexOf("</think>");
+  if (i >= 0) { thinking = (thinking || "") + content.slice(0, i); content = content.slice(i + 8); }
+  return [content.trim(), (thinking || "").trim()];
+}
+
 function addMessage(role, content, sources, model, thinking) {
+  if (role === "assistant") [content, thinking] = splitThink(content, thinking);
   const el = document.createElement("div");
   el.className = "msg " + role;
   el.innerHTML = `<details class="thinking" hidden><summary>Gedachtegang</summary><div class="tt"></div></details>
@@ -523,6 +538,12 @@ async function ask(question) {
             if (!text) el.querySelector(".bubble").innerHTML = '<span class="status">Denkt na…</span>';
             scrollDown();
           });
+        } else if (ev.type === "rethink") {
+          // wat als antwoord binnenkwam, bleek gedachtegang (model zonder aparte gedachtegang)
+          thinking += ev.text; text = "";
+          if (el._raf) { cancelAnimationFrame(el._raf); el._raf = null; }
+          setThinking(el, thinking, false);
+          el.querySelector(".bubble").innerHTML = '<span class="status">Antwoord schrijven…</span>';
         } else if (ev.type === "token") {
           // Niet bij elk stukje opnieuw tekenen, maar hooguit één keer per schermverversing:
           // bij lange antwoorden scheelt dat veel rekenwerk in de browser.
@@ -1216,7 +1237,22 @@ $("#memdlg").onclick = async e => {
 };
 document.addEventListener("keydown", e => { if (e.key === "Escape") $("#memdlg").classList.remove("open"); });
 
-setInterval(() => fetch("/api/ping").catch(() => {}), 20000);
+// Elke 20 s laten weten dat het venster nog open is. Ook direct na ontwaken of terugkeren naar het venster.
+// Is de server onbereikbaar, dan een melding tonen en elke 5 s opnieuw proberen.
+let pingTimer = null;
+async function ping() {
+  clearTimeout(pingTimer);
+  let ok = false;
+  try { ok = (await fetch("/api/ping", { cache: "no-store" })).ok; } catch (e) { ok = false; }
+  const wasOff = $("#offline").classList.contains("show");
+  $("#offline").classList.toggle("show", !ok);
+  if (ok && wasOff) loadChats().catch(() => {});
+  pingTimer = setTimeout(ping, ok ? 20000 : 5000);
+}
+ping();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) ping(); });
+window.addEventListener("focus", ping);
+window.addEventListener("online", ping);
 </script>
 </body>
 </html>

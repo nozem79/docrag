@@ -57,6 +57,9 @@ Op Debian/Ubuntu ook handig: `sudo apt install debian-handbook debian-reference-
 - Denken (thinking): per server kies je "Standaard van het model", "Uit" (sneller), "Aan", of hoe lang
   het model mag nadenken (kort, gemiddeld, lang). De gedachtegang kun je bij elk antwoord openklikken.
   Modellen die niet kunnen nadenken negeren de instelling. Bij OpenAI-compatibele diensten bepaalt de dienst dit zelf.
+  Let op: sommige modellen denken altijd, ook met "Uit". Bijvoorbeeld `qwen3:4b`: dat is in Ollama de
+  thinking-2507-versie. Wil je snelle antwoorden zonder nadenken, gebruik dan `qwen3:4b-instruct`
+  (`ollama pull qwen3:4b-instruct`). docrag zet de gedachtegang van zulke modellen wel apart.
 - Lengte van antwoorden: "Kort en bondig" (standaard), "Normaal" of "Uitgebreid met uitleg".
   Kort en bondig betekent: direct de oplossing, alleen de nodige stappen en commando's, geen
   inleiding of samenvatting. Dit geldt voor alle servers. Kleine modellen houden zich hier niet altijd aan.

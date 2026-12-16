@@ -49,13 +49,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 
-VERSION = "1.6.1"
+VERSION = "1.6.2"
 EXTS = {".md", ".markdown", ".html", ".htm", ".txt", ".rst", ".adoc"}
 BATCH = 32
 COLLECTION = "docs"
 HISTORY_MESSAGES = 6     # aantal eerdere berichten dat het model meekrijgt
 SERVER_RECHECK = 30      # seconden voordat opnieuw wordt gekeken welke server bereikbaar is
-APP_IDLE_EXIT = 120      # app-server stopt als het venster zo lang niets meer van zich laat horen
+APP_IDLE_EXIT = 300      # app-server (browservenster) stopt als het venster zo lang niets van zich laat horen
 HERE = Path(__file__).resolve().parent
 CHAT_ID = re.compile(r"^[0-9a-f]{32}$")
 USER_CONFIG = Path.home() / ".config/docrag/sources.toml"
@@ -740,6 +740,88 @@ def think_value(server, default=None):
     return default
 
 
+class ThinkSplitter:
+    """Haalt de gedachtegang uit de antwoordtekst, ook als de server die niet apart aanlevert.
+
+    Twee vormen komen voor:
+    - <think> ... </think> gevolgd door het antwoord (oudere Ollama, OpenAI-compatibele servers);
+    - alleen </think>: het chatsjabloon opent het denken zelf (bijv. qwen3:4b, de thinking-2507-versie,
+      die altijd nadenkt, ook met denken uit). Dan weten we pas bij </think> dat alles ervoor
+      gedachtegang was; dat melden we met ("rethink", tekst).
+    """
+    OPEN, CLOSE = "<think>", "</think>"
+
+    def __init__(self):
+        self.buf = ""
+        self.mode = "start"      # start -> (think) -> answer / done
+        self.emitted = ""        # al als antwoord doorgegeven tekst (voor rethink)
+
+    def _out(self, kind, text):
+        if text:
+            if kind == "content":
+                self.emitted += text
+            yield kind, text
+
+    def feed(self, text):
+        self.buf += text
+        while True:
+            if self.mode == "think":
+                i = self.buf.find(self.CLOSE)
+                if i < 0:
+                    keep = len(self.CLOSE) - 1
+                    yield from self._out("thinking", self.buf[:-keep] if len(self.buf) > keep else "")
+                    self.buf = self.buf[-keep:] if len(self.buf) > keep else self.buf
+                    return
+                yield from self._out("thinking", self.buf[:i])
+                self.buf = self.buf[i + len(self.CLOSE):].lstrip()
+                self.mode = "done"
+                continue
+            if self.mode == "done":
+                yield from self._out("content", self.buf)
+                self.buf = ""
+                return
+            # start/answer: nog niet bekend of er gedachtegang in zit
+            if self.mode == "start" and not (self.emitted + self.buf).strip():
+                return
+            if self.mode == "start":
+                lead = (self.emitted + self.buf).lstrip()
+                if lead.startswith(self.OPEN):
+                    self.buf = lead[len(self.OPEN):]
+                    self.mode = "think"
+                    continue
+                if len(lead) < len(self.OPEN) and self.OPEN.startswith(lead):
+                    return       # misschien komt <think> nog
+                self.mode = "answer"
+            i = self.buf.find(self.CLOSE)
+            if i >= 0:
+                before = self.emitted + self.buf[:i]
+                self.emitted = ""
+                self.buf = self.buf[i + len(self.CLOSE):].lstrip()
+                self.mode = "done"
+                yield "rethink", before.strip()
+                continue
+            keep = len(self.CLOSE) - 1
+            if len(self.buf) > keep:
+                yield from self._out("content", self.buf[:-keep])
+                self.buf = self.buf[-keep:]
+            return
+
+    def finish(self):
+        if self.buf:
+            yield ("thinking" if self.mode == "think" else "content"), self.buf
+            self.buf = ""
+
+
+def split_think(gen):
+    sp = ThinkSplitter()
+    for kind, text in gen:
+        if kind == "content":
+            yield from sp.feed(text)
+        else:
+            yield kind, text
+    yield from sp.finish()
+
+
 def provider_chat(server, messages, think=None):
     """Streamt een chatantwoord. Geeft een generator met (soort, tekst): soort is 'content' of 'thinking'."""
     model = server.get("chat_model")
@@ -767,7 +849,7 @@ def provider_chat(server, messages, think=None):
                         yield "thinking", reasoning
                     if delta.get("content"):
                         yield "content", delta["content"]
-        return gen()
+        return split_think(gen())
 
     think = think_value(server, think)
     # gpt-oss kent geen aan/uit, alleen niveaus
@@ -799,7 +881,7 @@ def provider_chat(server, messages, think=None):
                 yield "thinking", msg["thinking"]
             if msg.get("content"):
                 yield "content", msg["content"]
-    return gen()
+    return split_think(gen())
 
 
 def pull_model(server, model, progress):
@@ -1216,7 +1298,10 @@ def source_info(hits):
 
 
 def strip_think(text):
-    return re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.S).strip()
+    text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.S)
+    if "</think>" in text:           # alleen een sluittag: alles ervoor was gedachtegang
+        text = text.rsplit("</think>", 1)[1]
+    return text.strip()
 
 
 def model_label(server):
@@ -1243,6 +1328,10 @@ def cmd_ask(cfg, question, system, source, show_context):
         server, gen = start_answer(cfg, q, hits, history, label)
         answer, thinking_shown = "", False
         for kind, t in gen:
+            if kind == "rethink":
+                answer = ""
+                print("\n\n(hierboven stond de gedachtegang van het model; het antwoord:)\n", flush=True)
+                continue
             if kind == "thinking":
                 if not thinking_shown:
                     print("(denkt na...)", flush=True)
@@ -1977,7 +2066,7 @@ class Ctx:
         self.job = Job()
         self.query_lock = threading.Lock()
         self.app_mode = app_mode
-        self.last_ping = time.time()
+        self.last_ping = time.monotonic()
         if sync_role(cfg) == "reader":
             cleanup_snapshots(cfg)
         threading.Thread(target=self._sync_loop, daemon=True).start()
@@ -2161,7 +2250,7 @@ def make_handler(ctx):
 
         # ---------- GET ----------
         def do_GET(self):
-            ctx.last_ping = time.time()
+            ctx.last_ping = time.monotonic()
             parts, qs = self._route()
             cfg = ctx.cfg
             if not parts:
@@ -2211,7 +2300,7 @@ def make_handler(ctx):
 
         # ---------- POST ----------
         def do_POST(self):
-            ctx.last_ping = time.time()
+            ctx.last_ping = time.monotonic()
             parts, _ = self._route()
             body = self._body()
             if parts == ["api", "chats"]:
@@ -2470,12 +2559,15 @@ def make_handler(ctx):
                     model = model_label(server)
                     emit({"type": "model", "model": model})
                     for kind, t in gen:
-                        if kind == "thinking":
+                        if kind == "rethink":      # wat als antwoord leek, was gedachtegang
+                            thinking += t
+                            answer = ""
+                        elif kind == "thinking":
                             thinking += t
                         else:
                             answer += t
                         try:
-                            emit({"type": "thinking" if kind == "thinking" else "token", "text": t})
+                            emit({"type": {"thinking": "thinking", "rethink": "rethink"}.get(kind, "token"), "text": t})
                         except (BrokenPipeError, ConnectionResetError):
                             client_gone = True
                             break
@@ -2652,7 +2744,8 @@ def cmd_app(cfg, port):
         return
     # Browservenster: blijf draaien zolang de pagina open is (die pingt elke 20 s).
     try:
-        while time.time() - ctx.last_ping < APP_IDLE_EXIT or ctx.job.snapshot()["running"]:
+        # time.monotonic() staat stil tijdens slaapstand: na het ontwaken telt die tijd niet mee.
+        while time.monotonic() - ctx.last_ping < APP_IDLE_EXIT or ctx.job.snapshot()["running"]:
             time.sleep(5)
     except KeyboardInterrupt:
         pass
