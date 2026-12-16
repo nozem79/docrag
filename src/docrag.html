@@ -977,6 +977,8 @@ function renderServers() {
         <label></label><div><button class="small" data-test="${i}">Verbinding testen</button>
           <span class="${t.ok ? "ok" : "bad"}" style="font-size:13px;margin-left:8px">${esc(t.text || "")}</span></div>
       </div>
+      ${sv.auth === "token" && sv.type !== "ollama" && !sv.has_key && !sv.api_key
+        ? `<p class="warn">Vul de API-sleutel in. ${sv.type === "ollama-cloud" ? "Een sleutel maak je aan op ollama.com/settings/keys." : ""}</p>` : ""}
       ${ext ? `<p class="note">Let op: je vragen en de gevonden stukken documentatie gaan naar deze dienst.</p>` : ""}
     </div>`);
   });
@@ -1097,14 +1099,17 @@ function renderEmbedding() {
     const st = W.emb && W.emb.servers.find(x => x.name === sv.name);
     let status = "";
     if (st) {
-      if (!st.reachable) status = `<span class="bad">niet bereikbaar</span>`;
+      if (!st.reachable) status = `<span class="bad" title="${esc(st.error || "")}">${
+        /\b40[13]\b/.test(st.error || "") ? "geen toegang (API-sleutel?)" : "niet bereikbaar"}</span>`;
       else if (st.available) status = `<span class="ok">model aanwezig</span>`;
       else status = `<span class="bad">model ontbreekt</span>` +
         (sv.type === "ollama" ? ` <button class="small" data-pull="${esc(sv.name)}">Downloaden</button>` : "");
     }
     list.insertAdjacentHTML("beforeend", `<div class="emb-row">
       <label class="n"><input type="checkbox" data-emb="${esc(sv.name)}" ${W.embSel.includes(sv.name) ? "checked" : ""}>
-        ${esc(sv.name)} <span style="color:var(--muted);font-size:12px">(${esc(sv.url)})</span></label>${status}</div>`);
+        ${esc(sv.name)} <span style="color:var(--muted);font-size:12px">(${esc(sv.url)})</span></label>${status}</div>
+      ${sv.type === "ollama-cloud" ? `<p class="note" style="margin:0 0 6px 30px">Ollama Cloud heeft geen zoekmodellen;
+        laat dit uit. De API-sleutel voor het chatten vul je in bij stap 1.</p>` : ""}`);
   });
   $("#emb-model").oninput = e => { W.embModel = e.target.value.trim(); };
   list.onchange = e => {

@@ -51,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 EXTS = {".md", ".markdown", ".html", ".htm", ".txt", ".rst", ".adoc"}
 BATCH = 32
 COLLECTION = "docs"
@@ -650,6 +650,10 @@ def _headers(server):
     return h
 
 
+class ModelMissing(AIError):
+    pass
+
+
 def _http(server, method, path, body=None, timeout=600):
     req = urllib.request.Request(server["url"] + path, method=method, headers=_headers(server),
                                  data=json.dumps(body).encode() if body is not None else None)
@@ -658,11 +662,15 @@ def _http(server, method, path, body=None, timeout=600):
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")[:300]
         if e.code in (401, 403):
+            if server.get("auth") == "token":
+                raise AIError(tr("{server_name}: geen toegang ({e_code}). Klopt de API-sleutel? Die vul je in bij "
+                                 "Instellingen, stap 1 (AI-servers), in het blok van deze server.",
+                                 server_name=server['name'], e_code=e.code))
             raise AIError(tr("{server_name}: geen toegang ({e_code}). Klopt de API-sleutel of het wachtwoord?", server_name=server['name'], e_code=e.code))
         if e.code == 404 and "not found" in detail.lower() and body and body.get("model"):
             hint = (tr(" Download het via Instellingen > Zoekmodel, of met: ollama pull {body_model}", body_model=body['model'])
                     if server.get("type") == "ollama" else "")
-            raise AIError(tr("{server_name}: model '{body_model}' niet gevonden.{hint}", server_name=server['name'], body_model=body['model'], hint=hint))
+            raise ModelMissing(tr("{server_name}: model '{body_model}' niet gevonden.{hint}", server_name=server['name'], body_model=body['model'], hint=hint))
         m = re.search(r"request \((\d+) tokens\) exceeds the available context size \((\d+) tokens\)", detail)
         if m:
             raise AIError(tr("{server_name}: de vraag met documentatie is te lang voor het model ({n} woorddelen, "
@@ -697,6 +705,25 @@ def reachable(server):
             return True
     except (AIError, urllib.error.URLError, OSError):
         return False
+
+
+def verify_access(server):
+    """Extra controle bij diensten met een API-sleutel. De modellenlijst lukt soms ook zonder (geldige)
+    sleutel; een minimale vraag van één woorddeel niet. Controleert meteen of het chatmodel bestaat."""
+    if server["type"] not in ("ollama-cloud", "openai"):
+        return None
+    if not server.get("api_key"):
+        raise AIError(tr("{name}: geen API-sleutel ingevuld.", name=server["name"]))
+    model = server.get("chat_model")
+    if not model or server["type"] != "ollama-cloud":
+        return None          # OpenAI-compatibel: /models vraagt al om de sleutel
+    try:
+        _http(server, "POST", "/api/chat", {"model": model, "messages": [{"role": "user", "content": "hi"}],
+                                           "stream": False, "options": {"num_predict": 1}}, timeout=60).read()
+    except ModelMissing:
+        raise AIError(tr("{name}: sleutel werkt, maar model '{model}' bestaat niet bij deze dienst.",
+                         name=server["name"], model=model)) from None
+    return True
 
 
 def model_available(server, model):
@@ -2443,6 +2470,7 @@ def make_handler(ctx):
                 server = server_from_body(ctx, body or {})
                 try:
                     models = list_models(server)
+                    verify_access(server)
                     return self._send(200, {"ok": True, "models": models})
                 except AIError as e:
                     return self._send(200, {"ok": False, "error": str(e)})
