@@ -51,7 +51,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
 
-VERSION = "1.7.2"
+VERSION = "1.7.3"
 EXTS = {".md", ".markdown", ".html", ".htm", ".txt", ".rst", ".adoc"}
 BATCH = 32
 COLLECTION = "docs"
@@ -2455,9 +2455,17 @@ def make_handler(ctx):
 
             # Instellingen en taken: alleen lokaal
             if parts[:1] == ["api"] and parts[1:2] and parts[1] in ("settings", "test-server", "check-embedding",
-                                                                   "job", "job-stop", "sources", "memory"):
+                                                                   "job", "job-stop", "sources", "memory",
+                                                                   "shutdown"):
                 if not self._local_only():
                     return
+            if parts == ["api", "shutdown"]:
+                # Een nieuwere 'docrag app' vraagt een oude server om te stoppen (na een update).
+                if ctx.job.snapshot()["running"]:
+                    return self._send(409, {"error": tr("Er loopt nog een taak.")})
+                self._send(200, {"ok": True})
+                threading.Thread(target=lambda: (time.sleep(0.3), os._exit(0)), daemon=True).start()
+                return
             if parts == ["api", "settings"]:
                 if not isinstance(body, dict):
                     return self._send(400, {"error": tr("ongeldige gegevens")})
@@ -2766,22 +2774,70 @@ def cmd_serve(cfg, host, port):
         print(tr("Let op: de index is leeg. Open de webinterface en ga naar Instellingen."))
     print(tr("docrag {VERSION} draait op http://{host}:{port}  (Ctrl+C om te stoppen)", VERSION=VERSION, host=host, port=port))
     print(tr("Config: {cfg__path}\nChats in: {cfg_chats_dir}", cfg__path=cfg['_path'], cfg_chats_dir=cfg['chats']['dir']))
+    if os.environ.get("INVOCATION_ID"):     # gestart door systemd: na een update zelf herstarten
+        threading.Thread(target=_restart_after_update, args=(ctx,), daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         print()
 
 
+def _restart_after_update(ctx):
+    """Is docrag.py vervangen (nieuwe versie geïnstalleerd), dan stoppen met een foutcode, zodat
+    systemd (Restart=on-failure) de nieuwe versie start. Wacht tot een lopende taak klaar is."""
+    me = Path(__file__)
+    try:
+        start = me.stat().st_mtime
+    except OSError:
+        return
+    while True:
+        time.sleep(30)
+        try:
+            changed = me.stat().st_mtime != start
+        except OSError:
+            continue        # bestand wordt net vervangen
+        if changed and not ctx.job.snapshot()["running"]:
+            print(tr("Nieuwe versie geïnstalleerd; docrag start opnieuw."), flush=True)
+            os._exit(75)
+
 # =====================================================================
 # Desktop-app
 # =====================================================================
 
 def docrag_running(port):
+    """Versie van de docrag-server op deze poort, of None als er geen draait."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/config", timeout=1.5) as r:
-            return json.load(r).get("app") == "docrag"
+            d = json.load(r)
+            return (d.get("version") or "?") if d.get("app") == "docrag" else None
     except (urllib.error.URLError, OSError, ValueError):
-        return False
+        return None
+
+
+def replace_old_server(port, old):
+    """Na een update draait soms nog de oude versie. Herstart de webdienst, of vraag de oude server te stoppen.
+    Geeft True als de poort daarna vrij is of de nieuwe versie draait."""
+    print(tr("Er draait nog docrag {old}; overschakelen naar {new}...", old=old, new=VERSION))
+    try:
+        active = subprocess.run(["systemctl", "--user", "is-active", "--quiet", "docrag-web.service"],
+                                stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        active = False
+    if active:
+        subprocess.run(["systemctl", "--user", "restart", "docrag-web.service"], check=False, stderr=subprocess.DEVNULL)
+    else:
+        try:
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/api/shutdown", data=b"{}", method="POST",
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=3).read()
+        except (urllib.error.URLError, OSError):
+            pass       # oude versie zonder /api/shutdown, of er loopt nog een taak
+    for _ in range(40):
+        time.sleep(0.25)
+        v = docrag_running(port)
+        if v is None or v == VERSION:
+            return True
+    return False
 
 
 # Rechtermuisknopmenu in het app-venster. pywebview zet dat menu op GTK helemaal uit.
@@ -2883,7 +2939,11 @@ def open_window(url, data_dir):
 
 def cmd_app(cfg, port):
     data_dir = cfg["index"]["data_dir"]
-    if docrag_running(port):
+    running = docrag_running(port)
+    if running and running != VERSION:
+        replace_old_server(port, running)
+        running = docrag_running(port)
+    if running == VERSION:
         # Webserver draait al (bijv. docrag-web.service): alleen een venster openen.
         open_window(f"http://127.0.0.1:{port}/", data_dir)
         return
